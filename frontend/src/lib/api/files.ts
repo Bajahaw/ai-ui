@@ -184,15 +184,61 @@ export const isImageFile = (filename: string): boolean => {
   return imageExtensions.includes(extension);
 };
 
-/** Server image/PDF thumbnails and separately persisted client Office previews. */
+/**
+ * Formats the browser renders natively but the server will not rasterize.
+ * These can point straight at the original resource instead of a `.jpg` thumb.
+ */
+const directImageExtensions = new Set([
+  "svg",
+  "avif",
+  "heic",
+  "heif",
+  "ico",
+  "icon",
+]);
+const directImageMimeTypes = new Set([
+  "image/svg+xml",
+  "image/svg",
+  "image/avif",
+  "image/heic",
+  "image/heif",
+  "image/x-icon",
+  "image/vnd.microsoft.icon",
+]);
+
+export const isDirectImage = (
+  filename: string,
+  mimeType?: string,
+): boolean => {
+  const mt = (mimeType || "").split(";")[0].trim().toLowerCase();
+  if (directImageMimeTypes.has(mt)) return true;
+  return (
+    filename.includes(".") &&
+    directImageExtensions.has(getFileExtension(filename))
+  );
+};
+
+export const isVectorImage = (
+  filename: string,
+  mimeType?: string,
+): boolean => {
+  const mt = (mimeType || "").split(";")[0].trim().toLowerCase();
+  return (
+    mt === "image/svg+xml" || mt === "image/svg" || /\.svg$/i.test(filename)
+  );
+};
+
+/** A visual preview exists: direct image, server thumbnail, or client Office render. */
 export const isThumbnailable = (filename: string, mimeType?: string): boolean => {
+  if (isDirectImage(filename, mimeType)) return true;
   const kind = getPreviewKind("/thumbnail", { filename, mimeType });
-  if (kind === "docx" || kind === "xlsx" || kind === "pptx") return true;
-  const mt = (mimeType || "").toLowerCase();
-  if (mt === "application/pdf") return true;
-  if (mt.startsWith("image/") && mt !== "image/svg+xml") return true;
-  const extension = getFileExtension(filename);
-  return ["jpg", "jpeg", "png", "gif", "webp", "bmp", "pdf"].includes(extension);
+  return (
+    kind === "pdf" ||
+    kind === "image" ||
+    kind === "docx" ||
+    kind === "xlsx" ||
+    kind === "pptx"
+  );
 };
 
 /**

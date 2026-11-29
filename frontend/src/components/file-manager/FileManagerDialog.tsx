@@ -25,9 +25,7 @@ import {
   getFiles,
   uploadFile,
   formatFileSize,
-  isThumbnailable,
   fileResourceUrl,
-  fileThumbnailUrl,
   deleteFile,
   extractContent,
 } from "@/lib/api/files";
@@ -38,6 +36,7 @@ import {
   readClipboardImageFiles,
 } from "@/lib/clipboard";
 import { FileThumb } from "@/components/ui/file-thumb";
+import { FileTypeGlyph } from "@/components/ui/file-type-glyph";
 
 
 interface FileManagerDialogProps {
@@ -382,54 +381,55 @@ export function FileManagerDialog({
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-4">
               {filteredFiles.map((file) => {
                 const isSelected = selectedFileIds.has(file.id);
-                const showThumb = isThumbnailable(file.name, file.type);
 
                 return (
                   <div
                     key={file.id}
                     onClick={() => handleFileSelect(file.id)}
                     className={cn(
-                      "group relative flex flex-col box-border rounded-xl border bg-muted/50 text-card-foreground cursor-pointer transition-all overflow-hidden hover:bg-muted/80",
-                      isSelected && "border-[1.5px] border-primary/50",
+                      "group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-muted/50 text-card-foreground transition-colors hover:bg-muted/70",
+                      isSelected && "border-primary/60 ring-1 ring-primary/25",
                     )}
                   >
-                    <div className="aspect-square w-full bg-background flex items-center justify-center overflow-hidden relative border-b">
-                      {showThumb ? (
-                        <FileThumb
-                          src={fileThumbnailUrl(file.path)}
-                          file={file}
-                          alt={file.name}
-                          className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                        />
-                      ) : (
-                        <FileIcon className="h-8 w-8 text-muted-foreground/50" />
+                    <div className="flex items-center gap-2 border-b px-2.5 py-2">
+                      <FileTypeGlyph
+                        name={file.name}
+                        mimeType={file.type}
+                        variant="badge"
+                        className="size-6"
+                      />
+                      <p
+                        className="min-w-0 flex-1 truncate text-xs font-medium"
+                        title={file.name}
+                      >
+                        {file.name}
+                      </p>
+                      {isSelected && (
+                        <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                          <Check className="size-2.5" strokeWidth={3} />
+                        </span>
                       )}
+                    </div>
+
+                    <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-background">
+                      <FileThumb
+                        file={file}
+                        alt={file.name}
+                        className="transition-transform duration-200 group-hover:scale-[1.03]"
+                        fallback="page"
+                        fallbackClassName="text-4xl sm:text-5xl md:text-6xl"
+                      />
 
                       {file.content && (
-                        <div className="absolute bottom-1 right-1 bg-green-500/80 text-[7px] text-white px-1 py-0.5 rounded-md font-bold uppercase tracking-wider z-10">
+                        <div className="absolute bottom-1.5 right-1.5 bg-emerald-500/85 text-[7px] text-white px-1 py-0.5 rounded-md font-bold uppercase tracking-wider z-10">
                           <ScanText className="inline-block h-3 w-2.5" />
-                        </div>
-                      )}
-
-                      {isSelected && (
-                        <div className="absolute inset-0 bg-primary/10 flex items-center justify-center">
-                          <div className="bg-primary text-primary-foreground rounded-full p-1 shadow-sm">
-                            <Check className="h-4 w-4" />
-                          </div>
                         </div>
                       )}
                     </div>
 
-                    <div className="p-2 space-y-0.5">
-                      <p className="text-xs truncate" title={file.name}>
-                        {file.name}
-                      </p>
-                      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                        <span>{formatFileSize(file.size)}</span>
-                        <span>
-                          {new Date(file.createdAt).toLocaleDateString()}
-                        </span>
-                      </div>
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[10px] text-muted-foreground">
+                      <span>{formatFileSize(file.size)}</span>
+                      <span>{new Date(file.createdAt).toLocaleDateString()}</span>
                     </div>
                   </div>
                 );

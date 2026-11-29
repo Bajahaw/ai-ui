@@ -3,18 +3,11 @@ import {
   DownloadIcon,
   ExternalLinkIcon,
   EyeIcon,
-  FileArchiveIcon,
-  FileAudioIcon,
-  FileIcon,
-  FileImageIcon,
-  FileSpreadsheetIcon,
-  FileTextIcon,
-  FileVideoIcon,
-  PresentationIcon,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { useDocumentPreview } from "@/hooks/useDocumentPreview";
 import { fileLinkName, getPreviewKind } from "@/lib/document-preview";
+import { fileTypeInfo } from "@/lib/file-type";
 
 function labelText(node: React.ReactNode): string {
   return React.Children.toArray(node)
@@ -28,77 +21,14 @@ function labelText(node: React.ReactNode): string {
     .join("");
 }
 
-const fileTypes = [
-  {
-    extensions: ["XLSX", "XLS", "CSV"],
-    Icon: FileSpreadsheetIcon,
-    label: "Spreadsheet",
-  },
-  {
-    extensions: ["PPT", "PPTX", "PPS", "PPSX"],
-    Icon: PresentationIcon,
-    label: "Presentation",
-  },
-  {
-    extensions: ["PNG", "JPG", "JPEG", "GIF", "WEBP", "BMP", "SVG", "HEIC"],
-    Icon: FileImageIcon,
-    label: "Image",
-  },
-  {
-    extensions: ["MP3", "WAV", "OGG", "M4A", "AAC", "FLAC"],
-    Icon: FileAudioIcon,
-    label: "Audio",
-  },
-  {
-    extensions: ["MP4", "MOV", "WEBM", "AVI", "MKV", "M4V"],
-    Icon: FileVideoIcon,
-    label: "Video",
-  },
-  {
-    extensions: ["ZIP", "TAR", "GZ", "RAR", "7Z"],
-    Icon: FileArchiveIcon,
-    label: "Archive",
-  },
-  { extensions: ["PDF"], Icon: FileTextIcon, label: "PDF Document" },
-  {
-    extensions: ["GO", "JS", "TS", "JSON"],
-    Icon: FileTextIcon,
-    label: "Code Text",
-  },
-  {
-    extensions: [
-      "DOC",
-      "DOCX",
-      "TXT",
-      "MD",
-      "YAML",
-      "YML",
-      "XML",
-      "HTML",
-      "CSS",
-      "SCSS",
-      "SQL",
-      "PY",
-      "RB",
-      "JAVA",
-      "C",
-      "CPP",
-      "RS",
-    ],
-    Icon: FileTextIcon,
-    label: "Document",
-  },
-];
-
 function fileAppearance(href: string) {
-  const match = fileLinkName(href).match(/\.([a-zA-Z0-9]+)$/);
-  const extension = match ? match[1].toUpperCase() : "FILE";
-  const type = fileTypes.find((entry) => entry.extensions.includes(extension));
+  const type = fileTypeInfo(fileLinkName(href));
   return {
-    extension,
-    Icon: type?.Icon ?? FileIcon,
-    typeLabel:
-      type?.label ?? (extension === "FILE" ? "Unknown File" : "Document"),
+    extension: type.extension,
+    Icon: type.Icon,
+    typeLabel: type.label,
+    tone: type.tone,
+    surface: type.surface,
   };
 }
 
@@ -117,7 +47,7 @@ export function FileCard({
   const kind = getPreviewKind(href);
   const canPreview = !!preview && !!kind;
   const name = labelText(filename) || fileLinkName(href);
-  const { extension, Icon, typeLabel } = fileAppearance(href);
+  const { extension, Icon, typeLabel, tone, surface } = fileAppearance(href);
   const isSameOrigin =
     !isExternal &&
     new URL(href, window.location.origin).origin === window.location.origin;
@@ -152,8 +82,10 @@ export function FileCard({
       >
         <Card className="flex items-center justify-between p-4 rounded-xl transition-colors !duration-100 hover:bg-secondary/20">
           <div className="flex items-center gap-4 overflow-hidden">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
-              <Icon className="h-6 w-6 text-muted-foreground" />
+            <div
+              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-lg ${surface}`}
+            >
+              <Icon className={`h-6 w-6 ${tone}`} />
             </div>
             <div className="flex flex-col overflow-hidden">
               <div className="flex items-center gap-2">
@@ -163,7 +95,9 @@ export function FileCard({
                 {isExternal && <ExternalLinkIcon className="h-3 w-3" />}
               </div>
               <span className="truncate text-xs text-muted-foreground">
-                {typeLabel} • {extension}
+                {extension && extension !== typeLabel.toUpperCase()
+                  ? `${typeLabel} • ${extension}`
+                  : typeLabel}
               </span>
             </div>
           </div>

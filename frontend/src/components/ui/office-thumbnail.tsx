@@ -1,21 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { FileIcon } from "lucide-react";
 import {
   acquireOfficeThumbnail,
   type ThumbnailFile,
 } from "@/lib/document-rendering/office-thumbnail";
 import { cn } from "@/lib/utils";
+import { FileTypeGlyph } from "./file-type-glyph";
 
 export function OfficeThumbnail({
   file,
   alt,
   className,
-  iconClassName,
+  fallback = "page",
+  fallbackClassName,
 }: {
   file: ThumbnailFile;
   alt: string;
   className?: string;
-  iconClassName?: string;
+  fallback?: "page" | "icon";
+  fallbackClassName?: string;
 }) {
   const hostRef = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
@@ -56,13 +58,16 @@ export function OfficeThumbnail({
         <img
           src={src}
           alt={alt}
-          className={className}
+          className={cn("size-full object-contain", className)}
           decoding="async"
           onError={() => setFailed(true)}
         />
       ) : (
-        <FileIcon
-          className={cn("h-8 w-8 text-muted-foreground/50", iconClassName)}
+        <FileTypeGlyph
+          name={file.name}
+          mimeType={file.type}
+          variant={fallback}
+          className={fallbackClassName}
         />
       )}
     </span>

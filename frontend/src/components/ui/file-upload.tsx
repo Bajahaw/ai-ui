@@ -1,14 +1,13 @@
 "use client";
 
 import { useState, useRef, useCallback } from "react";
-import { PlusIcon, FileIcon, XIcon } from "lucide-react";
+import { PlusIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PromptInputButton } from "@/components/ai-elements/prompt-input";
 import { cn } from "@/lib/utils";
 import {
   uploadFile,
   isImageFile,
-  isThumbnailable,
   fileResourceUrl,
   fileThumbnailUrl,
   formatFileSize,
@@ -119,11 +118,6 @@ export const FilePreview = ({
   onRemove,
   className,
 }: FilePreviewProps) => {
-  const showThumb = isThumbnailable(
-    file.file.name,
-    file.fileData.type || file.file.type,
-  );
-
   return (
     <div
       className={cn(
@@ -133,19 +127,16 @@ export const FilePreview = ({
       )}
     >
       <div className="flex-shrink-0">
-        {showThumb ? (
-          <div className="size-10 rounded overflow-hidden border bg-background flex items-center justify-center">
-            <FileThumb
-              src={fileThumbnailUrl(file.fileData.path)}
-              file={file.fileData}
-              alt={file.file.name}
-              className="size-full object-cover"
-              iconClassName="size-4 text-gray-500"
-            />
-          </div>
-        ) : (
-          <FileIcon className="size-4 text-gray-500" />
-        )}
+        <div className="flex size-10 items-center justify-center overflow-hidden rounded-md border bg-background">
+          <FileThumb
+            file={file.fileData}
+            name={file.file.name}
+            mimeType={file.fileData.type || file.file.type}
+            alt={file.file.name}
+            fallback="icon"
+            fallbackClassName="size-5"
+          />
+        </div>
       </div>
 
       <div className="flex-1 min-w-0">
@@ -257,7 +248,6 @@ export const AttachmentMessage = ({
       )}
     >
       {items.map((att, index) => {
-        const showThumb = isThumbnailable(att.file.name, att.file.type);
         const originalUrl = fileResourceUrl(att.file.path);
 
         return (
@@ -293,19 +283,15 @@ export const AttachmentMessage = ({
             }}
           >
             <div className="size-full overflow-hidden flex items-center justify-center bg-muted/10">
-              {showThumb ? (
-                <FileThumb
-                  src={fileThumbnailUrl(att.file.path)}
-                  file={att.id === "legacy" ? undefined : att.file}
-                  alt={att.file.name}
-                  className="size-full object-cover"
-                  iconClassName="h-8 w-8 text-muted-foreground/40"
-                />
-              ) : (
-                <div className="flex flex-col items-center justify-center p-4">
-                  <FileIcon className="h-8 w-8 text-muted-foreground/40" />
-                </div>
-              )}
+              <FileThumb
+                src={fileThumbnailUrl(att.file.path)}
+                file={att.id === "legacy" ? undefined : att.file}
+                name={att.file.name}
+                mimeType={att.file.type}
+                alt={att.file.name}
+                fallback="page"
+                fallbackClassName="text-4xl"
+              />
             </div>
           </a>
         );
