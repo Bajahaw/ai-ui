@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useRef } from "react";
-import { useScrollAreaVirtualizer } from "@/hooks/useScrollAreaVirtualizer";
+import { useScrollVirtualizer } from "@/hooks/useScrollVirtualizer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -52,7 +52,7 @@ export const ModelsSection: React.FC = () => {
 
   const parentRef = useRef<HTMLDivElement>(null);
 
-  const rowVirtualizer = useScrollAreaVirtualizer({
+  const rowVirtualizer = useScrollVirtualizer({
     listRef: parentRef,
     count: filtered.length,
     estimateSize: () => 62,

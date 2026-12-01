@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useRef } from "react";
-import { useScrollAreaVirtualizer } from "@/hooks/useScrollAreaVirtualizer";
+import { useScrollVirtualizer } from "@/hooks/useScrollVirtualizer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -66,7 +66,7 @@ export const ToolsSection: React.FC = () => {
     filtered.length > 0 && filtered.every((t) => selection.has(t.id));
   const anySelected = selection.size > 0;
 
-  const rowVirtualizer = useScrollAreaVirtualizer({
+  const rowVirtualizer = useScrollVirtualizer({
     listRef: parentRef,
     count: filtered.length,
     estimateSize: (index) => {

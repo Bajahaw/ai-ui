@@ -1,5 +1,6 @@
 // Settings components exports
-export { SettingsDialog, type SettingsTab } from "./SettingsDialog";
+export { SettingsPanel } from "./SettingsPanel";
+export { type SettingsTab } from "@/lib/settings-tabs";
 export { ProvidersSection } from "./ProvidersSection";
 export { GlobalSettingsSection } from "./GlobalSettingsSection";
 export { MediaSection } from "./MediaSection";

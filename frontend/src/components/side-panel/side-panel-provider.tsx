@@ -6,11 +6,14 @@ import {
   FileLibraryContext,
   type AttachFilesHandler,
 } from "@/hooks/useFileLibrary";
+import { SettingsPanelContext } from "@/hooks/useSettingsPanel";
+import type { SettingsTab } from "@/lib/settings-tabs";
 
 /**
- * Owns the single right-hand panel. A preview and the file library compete for
- * the same slot, so opening one closes the other; last action wins. The library
- * is deliberately global while previews stay scoped to the conversation.
+ * Owns the single right-hand panel. A preview, the file library and settings
+ * compete for the same slot, so opening one closes the others; last action
+ * wins. The library and settings are deliberately global while previews stay
+ * scoped to the conversation.
  */
 export function SidePanelProvider({
   scopeKey,
@@ -21,9 +24,11 @@ export function SidePanelProvider({
 }) {
   const [document, setDocument] = useState<DocumentPreview | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [scope, setScope] = useState(scopeKey);
   const triggerRef = useRef<HTMLElement | null>(null);
   const attachRef = useRef<AttachFilesHandler | null>(null);
+  const settingsOpenRef = useRef(false);
 
   // Reset on conversation navigation without remounting the chat or sidebar.
   if (scope !== scopeKey) {
@@ -45,7 +50,9 @@ export function SidePanelProvider({
 
   const openPreview = useCallback((next: DocumentPreview) => {
     captureFocus();
+    settingsOpenRef.current = false;
     setLibraryOpen(false);
+    setSettingsTab(null);
     setDocument(next);
   }, []);
 
@@ -56,12 +63,30 @@ export function SidePanelProvider({
 
   const openLibrary = useCallback(() => {
     captureFocus();
+    settingsOpenRef.current = false;
     setDocument(null);
+    setSettingsTab(null);
     setLibraryOpen(true);
   }, []);
 
   const closeLibrary = useCallback(() => {
     setLibraryOpen(false);
+    restoreFocus();
+  }, [restoreFocus]);
+
+  const openSettings = useCallback((tab: SettingsTab = "global") => {
+    // Switching sections while the panel is already open must not steal focus
+    // from the section that is on screen.
+    if (!settingsOpenRef.current) captureFocus();
+    settingsOpenRef.current = true;
+    setDocument(null);
+    setLibraryOpen(false);
+    setSettingsTab(tab);
+  }, []);
+
+  const closeSettings = useCallback(() => {
+    settingsOpenRef.current = false;
+    setSettingsTab(null);
     restoreFocus();
   }, [restoreFocus]);
 
@@ -97,11 +122,24 @@ export function SidePanelProvider({
     ],
   );
 
+  const settingsValue = useMemo(
+    () => ({
+      isOpen: settingsTab !== null,
+      activeTab: settingsTab ?? "global",
+      openSettings,
+      closeSettings,
+      restoreFocus,
+    }),
+    [settingsTab, openSettings, closeSettings, restoreFocus],
+  );
+
   return (
     <FileLibraryContext.Provider value={libraryValue}>
-      <DocumentPreviewContext.Provider value={previewValue}>
-        {children}
-      </DocumentPreviewContext.Provider>
+      <SettingsPanelContext.Provider value={settingsValue}>
+        <DocumentPreviewContext.Provider value={previewValue}>
+          {children}
+        </DocumentPreviewContext.Provider>
+      </SettingsPanelContext.Provider>
     </FileLibraryContext.Provider>
   );
 }

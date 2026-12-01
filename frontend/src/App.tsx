@@ -8,7 +8,7 @@ import { useConversations } from "@/hooks/useConversations";
 import { useAuth } from "@/hooks/useAuth";
 import { useFileLibrary } from "@/hooks/useFileLibrary";
 import { useSettingsData } from "@/hooks/useSettingsData";
-import { SettingsDialog } from "@/components/settings";
+import { useSettingsPanel } from "@/hooks/useSettingsPanel";
 import { Attachment } from "@/lib/api/types";
 import { goToNewChat, seedHomeUnderCurrentEntry } from "@/lib/history";
 import { isLargeScreen } from "@/lib/viewport";
@@ -26,6 +26,8 @@ function AppContent() {
   const { isAuthenticated, isCheckingAuth } = useAuth();
   const { checkingMCPUpdates } = useSettingsData();
   const library = useFileLibrary();
+  const settingsPanel = useSettingsPanel();
+  const { isOpen: settingsOpen, openSettings, closeSettings } = settingsPanel;
   const { convId } = useParams<{ convId?: string }>();
   const navigate = useNavigate();
   const [webSearch, setWebSearch] = useState(false);
@@ -37,7 +39,6 @@ function AppContent() {
   const sendingConversationsRef = useRef(new Set<string>());
   const [lastMessageSignature, setLastMessageSignature] = useState<string>("");
   const [lastMessageTime, setLastMessageTime] = useState<number>(0);
-  const [showSettings, setShowSettings] = useState(false);
   const [focusComposerSignal, setFocusComposerSignal] = useState(0);
 
   // Touch handling for swipe gestures
@@ -110,6 +111,27 @@ function AppContent() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  // Global shortcut: Mod+, toggles settings, matching VS Code and the docked
+  // panel's dismissal behaviour.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key !== ",") return;
+      if (!isAuthenticated || isCheckingAuth) return;
+      e.preventDefault();
+      if (settingsOpen) closeSettings();
+      else openSettings();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    settingsOpen,
+    openSettings,
+    closeSettings,
+    isAuthenticated,
+    isCheckingAuth,
+  ]);
 
   useEffect(() => {
     if (!isAuthenticated || isCheckingAuth) {
@@ -383,10 +405,14 @@ function AppContent() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setShowSettings(true)}
+              onClick={() =>
+                settingsOpen ? closeSettings() : openSettings()
+              }
               disabled={!isAuthenticated || isCheckingAuth}
               className="hover:bg-accent"
-              title="Settings"
+              title={`Settings (${modKeyLabel},)`}
+              aria-keyshortcuts="Control+Comma Meta+Comma"
+              aria-expanded={settingsOpen}
             >
               <SettingsIcon className="size-4" />
             </Button>
@@ -445,9 +471,6 @@ function AppContent() {
       </div>
 
       <SidePanelHost />
-
-      {/* Settings Dialog */}
-      <SettingsDialog open={showSettings} onOpenChange={setShowSettings} />
     </div>
   );
 }

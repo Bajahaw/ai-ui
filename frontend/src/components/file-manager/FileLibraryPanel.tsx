@@ -25,6 +25,7 @@ import {
   FileSpreadsheet,
   FileText,
   Files,
+  FolderOpen,
   LayoutGrid,
   List,
   Loader2,
@@ -630,7 +631,8 @@ function FileLibraryWorkspace() {
       ) : (
         <>
           <header className="@container flex min-h-14 shrink-0 items-center gap-2 border-b px-2.5">
-            <div className="hidden min-w-0 items-baseline gap-1.5 lg:flex">
+            <div className="hidden min-w-0 items-center gap-2 lg:flex">
+              <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
               <h2 className="truncate text-sm font-semibold">Library</h2>
               <span className="text-xs text-muted-foreground tabular-nums">
                 {reloading && files ? (
