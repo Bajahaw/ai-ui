@@ -19,8 +19,8 @@ import (
 // Syncing does not depend on remembering the bump: the stored marker also
 // carries the content hash, so any change to the definitions reaches users.
 const (
-	builtInToolsVersion = 7
-	builtInToolsHash    = "1480de7c8b90a07cdc7f09202780177cd3df04273ac7e1ff02e52cad54deceb2"
+	builtInToolsVersion = 8
+	builtInToolsHash    = "4a920890cac445a29b906bf71b8b4fc9defb5a23c97cb112b7e665d56cfef4fb"
 )
 
 // GetBuiltInTools returns the platform built-in tools.
@@ -76,6 +76,17 @@ func GetBuiltInTools() []*Tool {
 			Description: "Get the full description and input schema of tools by name.",
 			InputSchema: `{"type":"object","properties":{"names":{"type":"array","items":{"type":"string"},"description":"Tool names to look up (max 20)."}},"required":["names"]}`,
 			IsEnabled:   true,
+		},
+		{
+			// Escape hatch for tools whose server is deferred (no schema in the
+			// request). Gated because the forwarded call cannot surface its own
+			// approval separately; one approval covers the whole call.
+			ID:              uuid.New().String(),
+			Name:            "call_tool",
+			Description:     "Call a deferred tool by its exact name",
+			InputSchema:     `{"type":"object","properties":{"name":{"type":"string","description":"Exact name of the deferred tool."},"args":{"type":"object","description":"Arguments object for that tool."}},"required":["name","args"]}`,
+			RequireApproval: true,
+			IsEnabled:       true,
 		},
 		{
 			// Off by default and approval-gated: executing code should be an

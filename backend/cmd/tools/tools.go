@@ -149,6 +149,8 @@ func executeTool(ctx context.Context, toolCall providers.ToolCall, user, convID 
 			return listToolsTool(toolCall.Args, user)
 		case "get_tool_schema":
 			return getToolSchemaTool(toolCall.Args, user)
+		case "call_tool":
+			return callToolTool(ctx, toolCall, user, convID)
 		case "browser_sandbox":
 			return browserSandboxTool(ctx, toolCall.ID, toolCall.Args, user, convID)
 		}

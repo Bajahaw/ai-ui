@@ -35,6 +35,7 @@ import {
 } from "@/lib/toolCallState";
 import { cn } from "@/lib/utils";
 import { runBrowserSandbox } from "@/lib/sandbox/runner";
+import { unwrapToolCall } from "@/lib/toolCallDisplay";
 import { Badge } from "../ui/badge";
 
 type SettingsDataLike = {
@@ -76,8 +77,9 @@ const ToolCallItem = ({
   settingsData: SettingsDataLike;
   conversationFileIds?: string[];
 }) => {
+  const display = unwrapToolCall(toolCall);
   const tool = settingsData.tools.find(
-    (candidate) => candidate.name === toolCall.name,
+    (candidate) => candidate.name === display.name,
   );
   const initialState = getToolCallDisplayState(toolCall, settingsData.tools);
 
@@ -93,11 +95,11 @@ const ToolCallItem = ({
   return (
     <Tool key={toolCall.id} defaultOpen={false}>
       <ToolHeader
-        type={`tool-${toolCall.name}` as `tool-${string}`}
+        type={`tool-${display.name}` as `tool-${string}`}
         state={localState}
         mcpUrl={getToolCallIconSourceUrl(
-          toolCall.name,
-          toolCall.args,
+          display.name,
+          display.args,
           tool?.mcp_server_id
             ? settingsData.mcpServers.find(
                 (mcpServer) => mcpServer.id === tool.mcp_server_id,
@@ -106,7 +108,7 @@ const ToolCallItem = ({
         )}
       />
       <ToolContent>
-        <ToolInput input={safeParseJSON(toolCall.args)} />
+        <ToolInput input={safeParseJSON(display.args)} />
         {localState === "awaiting-approval" && (
           <ToolApproval
             toolCallId={toolCall.id}
@@ -140,8 +142,9 @@ const getIconSourceUrlForToolCall = (
   toolCall: ToolCall,
   settingsData: SettingsDataLike,
 ) => {
+  const display = unwrapToolCall(toolCall);
   const tool = settingsData.tools.find(
-    (candidate) => candidate.name === toolCall.name,
+    (candidate) => candidate.name === display.name,
   );
   const mcpEndpoint = tool?.mcp_server_id
     ? settingsData.mcpServers.find(
@@ -149,7 +152,7 @@ const getIconSourceUrlForToolCall = (
       )?.endpoint
     : undefined;
 
-  return getToolCallIconSourceUrl(toolCall.name, toolCall.args, mcpEndpoint);
+  return getToolCallIconSourceUrl(display.name, display.args, mcpEndpoint);
 };
 
 const ToolSummaryIcon = ({
@@ -161,6 +164,7 @@ const ToolSummaryIcon = ({
 }) => {
   // Remember which URL failed so a new URL gets a fresh attempt
   const [failedUrl, setFailedUrl] = useState<string | undefined>();
+  const display = useMemo(() => unwrapToolCall(toolCall), [toolCall]);
   const iconSourceUrl = useMemo(
     () => getIconSourceUrlForToolCall(toolCall, settingsData),
     [toolCall, settingsData],
@@ -173,7 +177,7 @@ const ToolSummaryIcon = ({
   if (!faviconUrl) {
     return (
       <span className={ICON_CHIP_CLASS} aria-hidden="true">
-        {createElement(getToolIcon(toolCall.name), {
+        {createElement(getToolIcon(display.name), {
           className: "size-3 text-muted-foreground",
         })}
       </span>
@@ -186,7 +190,7 @@ const ToolSummaryIcon = ({
         src={faviconUrl}
         className="size-full object-cover"
         onError={() => setFailedUrl(iconSourceUrl)}
-        alt={`${toolCall.name} icon`}
+        alt={`${display.name} icon`}
       />
     </span>
   );
@@ -246,7 +250,7 @@ export const ThoughtsToolsGroup = ({
 
   const briefToolName =
     toolCallCount > 0 && expiredToolCallCount !== toolCallCount
-      ? toolCalls[toolCallCount - 1].name
+      ? unwrapToolCall(toolCalls[toolCallCount - 1]).name
       : null;
 
   if (!hasReasoning && toolCalls.length === 0) {
@@ -258,7 +262,8 @@ export const ThoughtsToolsGroup = ({
   const lastToolCall = toolCalls[toolCalls.length - 1];
   const isCallingTool = lastToolCall && !lastToolCall.tool_output;
   const displayToolName =
-    briefToolName || (isCallingTool ? lastToolCall.name : null);
+    briefToolName ||
+    (isCallingTool ? unwrapToolCall(lastToolCall).name : null);
 
   const statusText = isStreaming
     ? displayToolName

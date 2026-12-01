@@ -1,12 +1,14 @@
 package tools
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/Bajahaw/ai-ui/cmd/providers"
 	logger "github.com/charmbracelet/log"
 )
 
@@ -166,5 +168,130 @@ func TestGetToolSchemaTool(t *testing.T) {
 
 	if out := getToolSchemaTool(`{}`, "testuser"); !strings.Contains(out.Content, "'names' is required") {
 		t.Fatalf("empty names: %s", out.Content)
+	}
+}
+
+func seedBuiltInServer(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if _, err := db.Exec(
+		`INSERT INTO MCPServers (id, name, endpoint, api_key, user) VALUES ('default-testuser', 'Default Server', 'http://localhost', '', 'testuser')`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := tools.SaveAll(builtInToolsFor("default-testuser")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGetPromptTools_CallToolIsNeverConditional(t *testing.T) {
+	db := setupDiscoverTest(t)
+	seedBuiltInServer(t, db)
+
+	names := func() map[string]bool {
+		out := map[string]bool{}
+		for _, tool := range GetPromptTools("testuser") {
+			out[tool.Name] = true
+		}
+		return out
+	}
+
+	// No deferred server yet: the schema must still be stable.
+	got := names()
+	if !got["call_tool"] {
+		t.Fatal("call_tool must be present regardless of deferral")
+	}
+	if !got["list_tools"] || !got["get_tool_schema"] {
+		t.Fatalf("built-ins must never be deferred: %v", got)
+	}
+
+	if _, err := db.Exec(
+		`INSERT INTO MCPServers (id, name, endpoint, api_key, user) VALUES ('big', 'Big MCP', 'http://localhost', '', 'testuser')`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	insertToolsFor(t, db, "big", promptDeferThreshold+1)
+
+	got = names()
+	if !got["call_tool"] {
+		t.Fatal("adding a deferred server must not change the built-in schema")
+	}
+	if !got["list_tools"] || !got["get_tool_schema"] {
+		t.Fatal("deferring another server must not remove built-ins")
+	}
+}
+
+func TestCallToolTool_RejectsBadTargets(t *testing.T) {
+	db := setupDiscoverTest(t)
+	seedBuiltInServer(t, db)
+	if _, err := db.Exec(
+		`INSERT INTO MCPServers (id, name, endpoint, api_key, user) VALUES ('big', 'Big MCP', 'http://localhost', '', 'testuser')`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	insertToolsFor(t, db, "big", promptDeferThreshold+1)
+	if _, err := db.Exec(
+		`INSERT INTO Tools (id, mcp_server_id, name, description, input_schema, require_approval, is_enabled)
+		 VALUES ('big-off', 'big', 'big_disabled', 'off', '{}', 0, 0)`,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct{ name, want string }{
+		{"call_tool", "cannot call itself"},
+		{"nope", "Unknown tool"},
+		{"big_disabled", "is disabled"},
+	}
+	for _, c := range cases {
+		out := callToolTool(context.Background(), providers.ToolCall{
+			ID:   "call-1",
+			Name: "call_tool",
+			Args: fmt.Sprintf(`{"name":%q,"args":{}}`, c.name),
+		}, "testuser", "conv")
+		if !strings.Contains(out.Content, c.want) {
+			t.Fatalf("%s: got %q, want %q", c.name, out.Content, c.want)
+		}
+	}
+}
+
+func TestCallToolTool_ForwardsNameAndArgs(t *testing.T) {
+	db := setupDiscoverTest(t)
+	seedBuiltInServer(t, db)
+	if _, err := db.Exec(
+		`INSERT INTO MCPServers (id, name, endpoint, api_key, user) VALUES ('big', 'Big MCP', 'http://localhost', '', 'testuser')`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	insertToolsFor(t, db, "big", promptDeferThreshold+1)
+
+	old := executeNestedTool
+	t.Cleanup(func() { executeNestedTool = old })
+
+	// A deferred tool and a declared built-in both forward normally.
+	for _, name := range []string{"big_tool_0", "list_tools"} {
+		var got providers.ToolCall
+		var skipped bool
+		executeNestedTool = func(_ context.Context, tc providers.ToolCall, _, _ string, skip bool) providers.ToolOutput {
+			got, skipped = tc, skip
+			return providers.ToolOutput{Content: "forwarded"}
+		}
+
+		args := `{"x":7}`
+		if name == "list_tools" {
+			args = `{}`
+		}
+		out := callToolTool(context.Background(), providers.ToolCall{
+			ID:   "outer",
+			Name: "call_tool",
+			Args: fmt.Sprintf(`{"name":%q,"args":%s}`, name, args),
+		}, "testuser", "conv")
+		if out.Content != "forwarded" {
+			t.Fatalf("%s: got %q", name, out.Content)
+		}
+		if got.ID != "outer" || got.Name != name || got.Args != args {
+			t.Fatalf("%s: forwarded call = %+v", name, got)
+		}
+		if !skipped {
+			t.Fatalf("%s: call_tool approval must cover the forwarded call", name)
+		}
 	}
 }

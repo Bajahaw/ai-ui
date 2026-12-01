@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -42,7 +43,10 @@ func deferredServerIDs(user string) map[string]bool {
 	}
 	out := map[string]bool{}
 	for id, n := range counts {
-		if n > promptDeferThreshold {
+		// The built-in server owns list_tools / get_tool_schema. Deferring it
+		// would leave the model with no tools at all and no way to discover
+		// the deferred ones.
+		if n > promptDeferThreshold && !isBuiltInServer(id) {
 			out[id] = true
 		}
 	}
@@ -55,14 +59,12 @@ func deferredServerIDs(user string) map[string]bool {
 func GetPromptTools(user string) []*Tool {
 	enabled := GetAvailableTools(user)
 	deferred := deferredServerIDs(user)
-	if len(deferred) == 0 {
-		return enabled
-	}
 	out := make([]*Tool, 0, len(enabled))
 	for _, t := range enabled {
-		if !deferred[t.MCPServerID] {
-			out = append(out, t)
+		if deferred[t.MCPServerID] {
+			continue
 		}
+		out = append(out, t)
 	}
 	return out
 }
@@ -137,7 +139,7 @@ func listToolsTool(args, user string) providers.ToolOutput {
 
 	type row struct {
 		name, desc, server string
-		deferred            bool
+		deferred           bool
 	}
 	var rows []row
 	for _, t := range tools.GetAll(user) {
@@ -247,4 +249,68 @@ func getToolSchemaTool(args, user string) providers.ToolOutput {
 		b.WriteByte('\n')
 	}
 	return providers.ToolOutput{Content: strings.TrimSpace(b.String())}
+}
+
+// executeNestedTool is a test seam; production forwards to executeTool.
+var executeNestedTool func(context.Context, providers.ToolCall, string, string, bool) providers.ToolOutput
+
+func init() {
+	executeNestedTool = executeTool
+}
+
+// callToolTool forwards a deferred tool call. It is the schema-valid escape
+// hatch for providers that refuse to emit calls to tools missing from the
+// request. Tools that already have a schema must be called directly, so this
+// never becomes the default path for every tool.
+func callToolTool(ctx context.Context, outer providers.ToolCall, user, convID string) providers.ToolOutput {
+	var params struct {
+		Name string          `json:"name"`
+		Args json.RawMessage `json:"args"`
+	}
+	if err := json.Unmarshal([]byte(outer.Args), &params); err != nil {
+		return providers.ToolOutput{Content: fmt.Sprintf("error decoding arguments: %v", err)}
+	}
+
+	name := strings.TrimSpace(params.Name)
+	if name == "" {
+		return providers.ToolOutput{Content: "Error: 'name' is required."}
+	}
+	if name == "call_tool" {
+		return providers.ToolOutput{Content: "Error: call_tool cannot call itself."}
+	}
+
+	args := strings.TrimSpace(string(params.Args))
+	if args == "" || args == "null" {
+		args = "{}"
+	}
+	// Some models stringify the nested arguments object.
+	if strings.HasPrefix(args, `"`) {
+		var unquoted string
+		if err := json.Unmarshal([]byte(args), &unquoted); err == nil {
+			args = strings.TrimSpace(unquoted)
+			if args == "" {
+				args = "{}"
+			}
+		}
+	}
+	var argsObj map[string]any
+	if err := json.Unmarshal([]byte(args), &argsObj); err != nil {
+		return providers.ToolOutput{Content: "Error: 'args' must be a JSON object."}
+	}
+
+	target, err := tools.GetByName(name, user)
+	if err != nil {
+		return providers.ToolOutput{Content: fmt.Sprintf("Unknown tool '%s'. Use list_tools to find the exact name.", name)}
+	}
+	if !target.IsEnabled {
+		return providers.ToolOutput{Content: fmt.Sprintf("Tool '%s' is disabled.", name)}
+	}
+
+	// call_tool itself is approval-gated (see GetBuiltInTools); that single
+	// approval covers the forwarded call.
+	return executeNestedTool(ctx, providers.ToolCall{
+		ID:   outer.ID,
+		Name: name,
+		Args: args,
+	}, user, convID, true)
 }
