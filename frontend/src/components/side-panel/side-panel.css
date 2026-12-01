@@ -1,0 +1,74 @@
+.side-panel {
+  width: clamp(380px, 44vw, 980px);
+  max-width: 55%;
+  animation: side-panel-in 180ms ease-out;
+}
+
+/* Grid-based panels get a little more room than a single-document preview. */
+.side-panel--wide {
+  width: clamp(420px, 46vw, 1040px);
+}
+
+.side-panel-sheet {
+  /* vh fallback for browsers without dvh, then the dynamic mobile viewport. */
+  height: calc(100vh - max(16px, env(safe-area-inset-top)));
+  height: calc(100dvh - max(16px, env(safe-area-inset-top)));
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.side-panel-sheet[data-state="open"] {
+  animation: side-panel-sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.side-panel-sheet[data-state="closed"] {
+  animation: side-panel-sheet-in 160ms ease-in reverse;
+}
+
+.side-panel-backdrop[data-state="open"] {
+  animation: fade-in 180ms ease-out;
+}
+
+/* The selection bar floats over the scroll area; content pads itself instead. */
+.side-panel-selection-bar {
+  animation: side-panel-bar-in 160ms ease-out;
+}
+
+@keyframes side-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes side-panel-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes side-panel-bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-panel,
+  .side-panel-sheet[data-state],
+  .side-panel-backdrop[data-state],
+  .side-panel-selection-bar {
+    animation: none;
+  }
+}

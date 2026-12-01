@@ -58,7 +58,7 @@ export function OfficeThumbnail({
         <img
           src={src}
           alt={alt}
-          className={cn("size-full object-contain", className)}
+          className={cn("size-full object-cover object-top", className)}
           decoding="async"
           onError={() => setFailed(true)}
         />

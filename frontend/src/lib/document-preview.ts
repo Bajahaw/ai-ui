@@ -6,7 +6,9 @@ export type DocumentPreview = {
   filename: string;
   /** Original upload name, separate from a generated link's display label. */
   downloadFilename?: string;
-  kind: "pdf" | "image" | OfficePreviewKind | "unsupported";
+  /** Text already extracted for the file, so the text viewer can skip a fetch. */
+  text?: string;
+  kind: "pdf" | "image" | OfficePreviewKind | "text" | "unsupported";
 };
 
 const imageExtensions = /\.(png|jpe?g|gif|webp|avif|bmp|svg|ico|apng)$/i;
@@ -33,6 +35,34 @@ const imageMimeTypes = new Set([
   "image/apng",
 ]);
 
+/**
+ * Plain-text formats worth rendering as source. `text/html` is deliberately
+ * absent: active markup must not be treated as a harmless preview.
+ */
+const textMimeTypes = new Set([
+  "text/plain",
+  "text/markdown",
+  "text/x-markdown",
+  "text/csv",
+  "text/tab-separated-values",
+  "text/xml",
+  "application/json",
+  "application/ld+json",
+  "application/xml",
+  "application/yaml",
+  "application/x-yaml",
+  "application/toml",
+  "application/javascript",
+  "application/x-javascript",
+  "application/typescript",
+  "application/sql",
+  "application/graphql",
+  "application/x-sh",
+]);
+
+const textExtensions =
+  /\.(txt|text|md|markdown|mdx|rst|log|json|jsonl|ndjson|csv|tsv|xml|yaml|yml|toml|ini|cfg|conf|env|properties|css|scss|less|js|mjs|cjs|jsx|ts|tsx|vue|svelte|go|py|rb|rs|java|kt|kts|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|fish|ps1|sql|graphql|gql|lua|pl|r|swift|dart|ex|exs|erl|hs|clj)$/i;
+
 export function fileLinkName(href: string): string {
   try {
     const pathname = new URL(href, "http://localhost").pathname;
@@ -54,6 +84,7 @@ export function getPreviewKind(
     if (mimeType && imageMimeTypes.has(mimeType)) return "image";
     if (mimeType && Object.hasOwn(officeMimeTypes, mimeType))
       return officeMimeTypes[mimeType];
+    if (mimeType && textMimeTypes.has(mimeType)) return "text";
     // Specific MIME types take precedence over misleading extensions. Generic
     // upload MIME types still allow detection using the original filename.
     if (
@@ -70,7 +101,8 @@ export function getPreviewKind(
     const officeExtension = name.match(/\.(docx|xlsx|pptx)$/i)?.[1];
     if (officeExtension)
       return officeExtension.toLowerCase() as OfficePreviewKind;
-    return imageExtensions.test(name) ? "image" : null;
+    if (imageExtensions.test(name)) return "image";
+    return textExtensions.test(name) ? "text" : null;
   } catch {
     return null;
   }
@@ -81,7 +113,7 @@ export function getPreviewLabel(document: DocumentPreview): string {
   if (["docx", "xlsx", "pptx"].includes(document.kind))
     return document.kind.toUpperCase();
   const extension = document.filename.match(/\.([a-z0-9]{1,10})$/i)?.[1];
-  return (
-    extension?.toUpperCase() ?? (document.kind === "image" ? "Image" : "File")
-  );
+  if (extension) return extension.toUpperCase();
+  if (document.kind === "image") return "Image";
+  return document.kind === "text" ? "Text" : "File";
 }

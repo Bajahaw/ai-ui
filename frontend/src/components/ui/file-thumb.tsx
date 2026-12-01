@@ -82,9 +82,13 @@ export function FileThumb({
       alt={alt}
       className={cn(
         "size-full",
-        kind === "pdf" || isVectorImage(filename, type)
-          ? "object-contain"
-          : "object-cover",
+        // Document pages are portrait, so let them crop from the top instead of
+        // letterboxing against the wider card frame.
+        kind === "pdf"
+          ? "object-cover object-top"
+          : isVectorImage(filename, type)
+            ? "object-contain"
+            : "object-cover",
         className,
       )}
       loading="lazy"

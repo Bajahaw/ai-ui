@@ -54,7 +54,6 @@ import {
   UploadIcon,
   ImageIcon,
   FileIcon,
-  FolderOpen,
   ReplyIcon,
   Volume2Icon,
   SquareIcon,
@@ -82,7 +81,7 @@ import {
 import { collectConversationFileIds } from "@/lib/sandbox/runner";
 import { uploadFile, FileUploadError } from "@/lib/api/files";
 import { synthesizeMessageSpeech } from "@/lib/api/tts";
-import { FileManagerDialog } from "@/components/file-manager/FileManagerDialog";
+import { useFileLibrary } from "@/hooks/useFileLibrary";
 import { ModelOption } from "@/components/ai-elements/model-select";
 import {
   DropdownMenu,
@@ -167,7 +166,7 @@ const PromptArea = memo(
     const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
     const [pendingFileNames, setPendingFileNames] = useState<string[]>([]);
     const [uploadError, setUploadError] = useState<string | null>(null);
-    const [fileManagerOpen, setFileManagerOpen] = useState(false);
+    const library = useFileLibrary();
     const promptInputRef = useRef<PromptInputTextareaHandle>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -181,15 +180,28 @@ const PromptArea = memo(
 
     const handleAttachFiles = useCallback(
       (files: import("@/lib/api/types").File[]) => {
-        const newUploadedFiles = files.map((fileData) => ({
-          file: new File([], fileData.name),
-          fileData,
-        }));
-        setUploadedFiles((prev) => [...prev, ...newUploadedFiles]);
+        // The library stays open after attaching, so guard against re-adding
+        // a file that is already queued in the composer.
+        setUploadedFiles((prev) => {
+          const queued = new Set(prev.map((entry) => entry.fileData.id));
+          const additions = files
+            .filter((fileData) => !queued.has(fileData.id))
+            .map((fileData) => ({
+              file: new File([], fileData.name),
+              fileData,
+            }));
+          return additions.length > 0 ? [...prev, ...additions] : prev;
+        });
         setUploadError(null);
       },
       [],
     );
+
+    // The side panel lives above the composer, so the panel asks us to attach.
+    useEffect(() => {
+      library.setAttachHandler(handleAttachFiles);
+      return () => library.setAttachHandler(null);
+    }, [library, handleAttachFiles]);
 
     const handleRemoveFile = useCallback((index: number) => {
       setUploadedFiles((prev) => prev.filter((_, i) => i !== index));
@@ -376,10 +388,6 @@ const PromptArea = memo(
                     <FileIcon className="h-4 w-4" />
                     Files
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setFileManagerOpen(true)}>
-                    <FolderOpen className="h-4 w-4" />
-                    Library
-                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               <PromptInputModelSelect
@@ -414,11 +422,6 @@ const PromptArea = memo(
             />
           </PromptInputToolbar>
         </PromptInput>
-        <FileManagerDialog
-          open={fileManagerOpen}
-          onOpenChange={setFileManagerOpen}
-          onAttach={handleAttachFiles}
-        />
       </div>
     );
   }),

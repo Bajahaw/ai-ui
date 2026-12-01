@@ -53,6 +53,7 @@ describe("FileThumb preview selection", () => {
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
       "/data/resources/thumbs/report.jpg",
     );
+    expect(container.querySelector("img")?.className).toContain("object-cover");
   });
 
   it("shows a typed mark for formats with no renderable preview", async () => {

@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useRef } from "react";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ConversationSidebar } from "@/components/ai-elements/conversation-sidebar";
 import { ChatInterface } from "@/components/ChatInterface";
-import { DocumentPreviewProvider } from "@/components/document-viewer/document-preview-provider";
-import { DocumentViewer } from "@/components/document-viewer/document-viewer";
+import { SidePanelProvider } from "@/components/side-panel/side-panel-provider";
+import { SidePanelHost } from "@/components/side-panel/side-panel-host";
 import { useConversations } from "@/hooks/useConversations";
 import { useAuth } from "@/hooks/useAuth";
+import { useFileLibrary } from "@/hooks/useFileLibrary";
 import { useSettingsData } from "@/hooks/useSettingsData";
 import { SettingsDialog } from "@/components/settings";
 import { Attachment } from "@/lib/api/types";
@@ -15,11 +15,17 @@ import { isLargeScreen } from "@/lib/viewport";
 import { modKeyLabel } from "@/lib/platform";
 import { useNavigate, useParams } from "react-router-dom";
 
-import { Loader2, MessageSquareIcon, SettingsIcon } from "lucide-react";
+import {
+  FolderOpen,
+  Loader2,
+  MessageSquareIcon,
+  SettingsIcon,
+} from "lucide-react";
 
 function AppContent() {
   const { isAuthenticated, isCheckingAuth } = useAuth();
   const { checkingMCPUpdates } = useSettingsData();
+  const library = useFileLibrary();
   const { convId } = useParams<{ convId?: string }>();
   const navigate = useNavigate();
   const [webSearch, setWebSearch] = useState(false);
@@ -384,7 +390,17 @@ function AppContent() {
             >
               <SettingsIcon className="size-4" />
             </Button>
-            <ThemeToggle />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                library.isOpen ? library.closeLibrary() : library.openLibrary()
+              }
+              className="hover:bg-accent"
+              title="File library"
+            >
+              <FolderOpen className="size-4" />
+            </Button>
           </div>
         </div>
 
@@ -428,7 +444,7 @@ function AppContent() {
         />
       </div>
 
-      <DocumentViewer />
+      <SidePanelHost />
 
       {/* Settings Dialog */}
       <SettingsDialog open={showSettings} onOpenChange={setShowSettings} />
@@ -439,9 +455,9 @@ function AppContent() {
 function App() {
   const { convId } = useParams<{ convId?: string }>();
   return (
-    <DocumentPreviewProvider scopeKey={convId ?? ""}>
+    <SidePanelProvider scopeKey={convId ?? ""}>
       <AppContent />
-    </DocumentPreviewProvider>
+    </SidePanelProvider>
   );
 }
 

@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileCard } from "@/components/ai-elements/file-card";
 import { AttachmentMessage } from "@/components/ui/file-upload";
 import type { Attachment } from "@/lib/api/types";
-import { DocumentPreviewProvider } from "./document-preview-provider";
-import { DocumentViewer } from "./document-viewer";
+import { SidePanelProvider } from "@/components/side-panel/side-panel-provider";
+import { SidePanelHost } from "@/components/side-panel/side-panel-host";
 
 vi.mock("./pdf-viewer", () => ({
   default: ({ document }: { document: { filename: string } }) =>
@@ -89,7 +89,7 @@ async function render(scopeKey = "chat-a") {
   await act(async () => {
     root.render(
       createElement(
-        DocumentPreviewProvider,
+        SidePanelProvider,
         { scopeKey },
         createElement(FileCard, {
           key: "pdf",
@@ -107,7 +107,7 @@ async function render(scopeKey = "chat-a") {
           filename: "Word document",
         }),
         createElement(AttachmentMessage, { key: "uploads", attachments }),
-        createElement(DocumentViewer, { key: "viewer" }),
+        createElement(SidePanelHost, { key: "viewer" }),
       ),
     );
   });
@@ -199,13 +199,13 @@ describe("document viewer integration", () => {
     await act(async () =>
       root.render(
         createElement(
-          DocumentPreviewProvider,
+          SidePanelProvider,
           { scopeKey: "legacy" },
           createElement(AttachmentMessage, {
             attachment: "data/resources/old.jpg",
             filename: "Old photo.jpg",
           }),
-          createElement(DocumentViewer),
+          createElement(SidePanelHost),
         ),
       ),
     );
@@ -314,7 +314,7 @@ describe("document viewer integration", () => {
       viewportChanged?.();
     });
     const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.classList.contains("document-viewer-sheet")).toBe(true);
+    expect(dialog?.classList.contains("side-panel-sheet")).toBe(true);
     expect(dialog?.getAttribute("aria-labelledby")).toBeTruthy();
     expect(document.querySelector("aside")).toBeNull();
     await click('[aria-label="Close document preview"]');
