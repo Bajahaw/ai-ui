@@ -123,7 +123,7 @@ func (c *Client) ListModels(ctx context.Context, t *Tokens) ([]ModelInfo, error)
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("models request failed (HTTP %d): %s", resp.StatusCode, truncate(string(body), 300))
+		return nil, fmt.Errorf("models request failed (HTTP %d %s)", resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 
 	var parsed struct {
@@ -174,8 +174,7 @@ func (c *Client) ChatStream(ctx context.Context, t *Tokens, model string, messag
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("codex responses failed (HTTP %d): %s", resp.StatusCode, truncate(string(b), 500))
+		return nil, fmt.Errorf("codex responses failed (HTTP %d %s)", resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 
 	return c.consumeSSE(ctx, resp.Body, handler)
@@ -547,11 +546,4 @@ func asInt(v any) int {
 	default:
 		return 0
 	}
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "..."
 }

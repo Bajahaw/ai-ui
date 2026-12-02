@@ -1,4 +1,5 @@
 import { getHeaders } from "@/lib/api/headers";
+import { ApiErrorHandler } from "@/lib/api/errorHandler";
 import {
   getFileBytes,
   resetFileBytesCache,
@@ -568,7 +569,8 @@ function executeInIframe(
           payload = {
             ok: false,
             error:
-              "tool call failed: " + ((await res.text()) || res.statusText),
+              "tool call failed: " +
+              (await ApiErrorHandler.readErrorDetail(res)),
           };
         } else {
           payload = await res.json();
@@ -745,7 +747,7 @@ async function postResultWithRetry(
     }
     if (res.ok) return;
     if (res.status !== 404 || Date.now() >= deadline) {
-      throw new Error((await res.text()) || res.statusText);
+      throw new Error(await ApiErrorHandler.readErrorDetail(res));
     }
     await sleep(delay, signal);
     delay = Math.min(delay * 2, 2000);

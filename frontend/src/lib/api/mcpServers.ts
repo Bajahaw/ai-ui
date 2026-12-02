@@ -5,6 +5,7 @@ import {
   MCPUpdateCheckResponse,
 } from "./types";
 import { getHeaders } from "./headers";
+import { ApiErrorHandler } from "./errorHandler";
 
 // Get all MCP servers
 export const getMCPServers = async (): Promise<MCPServerResponse[]> => {
@@ -99,8 +100,7 @@ export const startMCPOAuth = async (id: string): Promise<string> => {
   });
 
   if (!response.ok) {
-    const detail = (await response.text()).trim();
-    throw new Error(detail || `Failed to start OAuth: ${response.statusText}`);
+    await ApiErrorHandler.handleFetchError(response, "Start OAuth");
   }
 
   const data: { auth_url: string } = await response.json();

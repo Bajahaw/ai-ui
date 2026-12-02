@@ -1,6 +1,7 @@
 import { FileUploadResponse, File as ApiFile } from "./types";
 
 import { getHeaders } from "./headers";
+import { ApiErrorHandler } from "./errorHandler";
 import { getPreviewKind } from "@/lib/document-preview";
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -109,8 +110,8 @@ export const uploadFile = async (file: File): Promise<FileUploadResponse> => {
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      throw new FileUploadError(`Upload failed: ${errorText}`, response.status);
+      const detail = await ApiErrorHandler.readErrorDetail(response);
+      throw new FileUploadError(`Upload failed: ${detail}`, response.status);
     }
 
     const result: FileUploadResponse = await response.json();

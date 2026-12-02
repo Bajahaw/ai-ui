@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/http"
 	"strings"
 	"time"
 
@@ -373,14 +372,10 @@ func (c *ClientImpl) SendChatCompletionStreamRequest(params RequestParams, sc ut
 	}, nil
 }
 
-// publicProviderError deliberately omits upstream response bodies, which can
-// contain sensitive data when a provider endpoint is untrusted or misconfigured.
+// publicProviderError exposes the provider's own message to the user who
+// configured it. ErrorText keeps the raw response body out of the text.
 func publicProviderError(err error) error {
-	var apiErr *openai.Error
-	if errors.As(err, &apiErr) {
-		return fmt.Errorf("provider request failed (%d %s)", apiErr.StatusCode, http.StatusText(apiErr.StatusCode))
-	}
-	return errors.New("provider request failed; check the provider configuration and server logs")
+	return errors.New(ErrorText(err))
 }
 
 func isContextCanceled(err error) bool {

@@ -148,6 +148,9 @@ func ExchangeCode(code, codeVerifier, redirectURI, clientID string) (*Tokens, er
 
 	var tr tokenResponse
 	if err := json.Unmarshal(body, &tr); err != nil {
+		if resp.StatusCode >= 300 {
+			return nil, fmt.Errorf("token exchange failed (HTTP %d %s)", resp.StatusCode, http.StatusText(resp.StatusCode))
+		}
 		return nil, fmt.Errorf("invalid token response: %w", err)
 	}
 	if resp.StatusCode >= 300 || tr.AccessToken == "" {
@@ -156,7 +159,11 @@ func ExchangeCode(code, codeVerifier, redirectURI, clientID string) (*Tokens, er
 			msg = tr.Error
 		}
 		if msg == "" {
-			msg = string(body)
+			if resp.StatusCode >= 300 {
+				msg = http.StatusText(resp.StatusCode)
+			} else {
+				msg = "no access token in response"
+			}
 		}
 		return nil, fmt.Errorf("token exchange failed (HTTP %d): %s", resp.StatusCode, msg)
 	}
@@ -190,6 +197,9 @@ func RefreshTokens(refreshToken, clientID string) (*Tokens, error) {
 
 	var tr tokenResponse
 	if err := json.Unmarshal(body, &tr); err != nil {
+		if resp.StatusCode >= 300 {
+			return nil, fmt.Errorf("token refresh failed (HTTP %d %s)", resp.StatusCode, http.StatusText(resp.StatusCode))
+		}
 		return nil, fmt.Errorf("invalid refresh response: %w", err)
 	}
 	if resp.StatusCode >= 300 || tr.AccessToken == "" {
@@ -198,7 +208,11 @@ func RefreshTokens(refreshToken, clientID string) (*Tokens, error) {
 			msg = tr.Error
 		}
 		if msg == "" {
-			msg = string(body)
+			if resp.StatusCode >= 300 {
+				msg = http.StatusText(resp.StatusCode)
+			} else {
+				msg = "no access token in response"
+			}
 		}
 		return nil, fmt.Errorf("token refresh failed (HTTP %d): %s", resp.StatusCode, msg)
 	}

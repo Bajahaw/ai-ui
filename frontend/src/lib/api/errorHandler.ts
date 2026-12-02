@@ -52,21 +52,31 @@ export class ApiErrorHandler {
   }
 
   /**
+   * Reads a readable error detail, but ignores HTML error pages (for example a
+   * proxy 502 page). Plain-text and JSON messages from this app are kept.
+   */
+  static async readErrorDetail(response: Response): Promise<string> {
+    const fallback = response.statusText || `HTTP ${response.status}`;
+    const contentType = response.headers.get("content-type") ?? "";
+    if (/text\/html/i.test(contentType)) return fallback;
+
+    try {
+      const text = (await response.text()).trim();
+      if (!text || /^<(!doctype|html|head|body)/i.test(text)) return fallback;
+      return text;
+    } catch {
+      return fallback;
+    }
+  }
+
+  /**
    * Handles fetch response errors with detailed information
    */
   static async handleFetchError(
     response: Response,
     context: string,
   ): Promise<never> {
-    let errorDetails: string;
-
-    try {
-      const errorText = await response.text();
-      errorDetails = errorText || response.statusText;
-    } catch {
-      errorDetails = response.statusText || "Unknown error";
-    }
-
+    const errorDetails = await this.readErrorDetail(response);
     const message = `${context} failed (${response.status}): ${errorDetails}`;
 
     throw this.createApiError(

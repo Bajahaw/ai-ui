@@ -254,6 +254,37 @@ type mcpOAuthStartResponse struct {
 	AuthURL string `json:"auth_url"`
 }
 
+// oauthErrorText keeps the useful OAuth status/code and drops any HTML error
+// page a library may have embedded in the error string.
+func oauthErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	var retrieveErr *oauth2.RetrieveError
+	if errors.As(err, &retrieveErr) {
+		if retrieveErr.ErrorCode != "" {
+			if retrieveErr.ErrorDescription != "" {
+				return retrieveErr.ErrorCode + ": " + retrieveErr.ErrorDescription
+			}
+			return retrieveErr.ErrorCode
+		}
+		if retrieveErr.Response != nil && retrieveErr.Response.Status != "" {
+			return retrieveErr.Response.Status
+		}
+		return "token endpoint returned an unreadable response"
+	}
+
+	msg := err.Error()
+	if i := strings.Index(msg, "<"); i > 0 {
+		return strings.TrimSpace(msg[:i])
+	}
+	if i := strings.Index(msg, "<"); i == 0 {
+		return "upstream server returned an HTML error page"
+	}
+	return msg
+}
+
 func startMCPOAuth(w http.ResponseWriter, r *http.Request) {
 	user := utils.ExtractContextUser(r)
 	server, err := mcps.GetByID(r.PathValue("id"), user)
@@ -270,7 +301,7 @@ func startMCPOAuth(w http.ResponseWriter, r *http.Request) {
 	authURL, pending, err := buildMCPAuthRequest(r.Context(), server, redirectURL)
 	if err != nil {
 		log.Error("Failed to start MCP OAuth", "server", server.ID, "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		http.Error(w, "Could not start OAuth: "+oauthErrorText(err), http.StatusBadGateway)
 		return
 	}
 	pending.user = user
@@ -507,7 +538,7 @@ func mcpOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	token, err := p.config.Exchange(ctx, code, opts...)
 	if err != nil {
 		log.Error("MCP OAuth token exchange failed", "server", p.serverID, "err", err)
-		fail("Token exchange failed: " + err.Error())
+		fail("Token exchange failed: " + oauthErrorText(err))
 		return
 	}
 
@@ -538,7 +569,7 @@ func mcpOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		log.Error("MCP OAuth connected but listing tools failed", "server", server.ID, "err", err)
-		fail("Authorized, but fetching tools failed: " + err.Error())
+		fail("Authorized, but fetching tools failed: " + oauthErrorText(err))
 		return
 	}
 	renderMCPOAuthResult(w, p.redirectOrigin, server.ID, "")

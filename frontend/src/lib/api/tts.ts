@@ -1,4 +1,5 @@
 import { getHeaders } from "./headers";
+import { ApiErrorHandler } from "./errorHandler";
 
 /**
  * Fetch read-aloud audio for an assistant message via GET /api/tts/messages/{id}.
@@ -21,14 +22,7 @@ export async function synthesizeMessageSpeech(
   });
 
   if (!response.ok) {
-    let detail = response.statusText;
-    try {
-      const text = await response.text();
-      if (text) detail = text;
-    } catch {
-      // ignore
-    }
-    throw new Error(detail || `TTS failed (${response.status})`);
+    await ApiErrorHandler.handleFetchError(response, "TTS request");
   }
 
   return response.blob();

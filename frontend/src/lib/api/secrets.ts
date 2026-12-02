@@ -1,5 +1,6 @@
 import { SecretListResponse, SecretRequest, SecretResponse } from "./types";
 import { getHeaders } from "./headers";
+import { ApiErrorHandler } from "./errorHandler";
 
 /** Placeholder the backend substitutes with the secret value. */
 export const secretRef = (name: string) => `$secrets.${name}$`;
@@ -34,8 +35,7 @@ export const saveSecret = async (
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(text || `Failed to save secret: ${response.statusText}`);
+    await ApiErrorHandler.handleFetchError(response, "Save secret");
   }
 
   return response.json();

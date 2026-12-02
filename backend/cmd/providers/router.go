@@ -269,7 +269,7 @@ func refreshProviderModels(w http.ResponseWriter, r *http.Request) {
 		log.Error("Error refreshing models", "provider", provider.ID, "err", err)
 		switch {
 		case errors.Is(err, errFetchModels):
-			http.Error(w, "Failed to fetch models from provider", http.StatusBadGateway)
+			http.Error(w, publicProviderError(err).Error(), http.StatusBadGateway)
 		case errors.Is(err, ErrUnauthorizedProviderReference):
 			http.Error(w, "Unauthorized provider reference", http.StatusUnauthorized)
 		default:
@@ -287,7 +287,7 @@ func syncModels(provider *Provider) error {
 	// Fetch fresh model list from provider API
 	freshModels, err := fetchAllModels(provider)
 	if err != nil {
-		return fmt.Errorf("%w: %v", errFetchModels, err)
+		return fmt.Errorf("%w: %w", errFetchModels, err)
 	}
 
 	// Build map of existing is_enabled states to preserve them

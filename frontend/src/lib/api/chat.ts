@@ -77,10 +77,7 @@ export class ChatAPI {
       clearTimeout(timeoutId);
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(
-          `Stream request failed: ${response.statusText} - ${errorText}`,
-        );
+        await ApiErrorHandler.handleFetchError(response, "Stream request");
       }
 
       const reader = response.body?.getReader();
@@ -233,10 +230,7 @@ export class ChatAPI {
       clearTimeout(timeoutId);
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(
-          `Stream request failed: ${response.statusText} - ${errorText}`,
-        );
+        await ApiErrorHandler.handleFetchError(response, "Stream request");
       }
 
       const reader = response.body?.getReader();

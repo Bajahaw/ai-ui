@@ -106,8 +106,7 @@ export class AuthAPI {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(errorText || "Failed to change password");
+        await ApiErrorHandler.handleFetchError(response, "Change password");
       }
     }, "changePassword");
   }

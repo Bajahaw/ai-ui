@@ -1,6 +1,7 @@
 
 import { FrontendProvider, ProviderRequest, ProviderResponse } from "./types";
 import { getHeaders } from "./headers";
+import { ApiErrorHandler } from "./errorHandler";
 
 // Get all providers
 export const getProviders = async (): Promise<ProviderResponse[]> => {
@@ -54,9 +55,8 @@ export const refreshProviderModels = async (id: string): Promise<void> => {
   );
 
   if (!response.ok) {
-    throw new Error(
-      `Failed to refresh provider models: ${response.statusText}`,
-    );
+    const detail = await ApiErrorHandler.readErrorDetail(response);
+    throw new Error(`Failed to refresh provider models: ${detail}`);
   }
 };
 

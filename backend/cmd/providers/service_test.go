@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,10 +37,37 @@ func TestProviderRejectsLocalEndpointWithoutOptIn(t *testing.T) {
 	}
 }
 
-func TestPublicProviderErrorOmitsUpstreamBody(t *testing.T) {
-	apiErr := &openai.Error{StatusCode: http.StatusBadGateway, Message: `{"error":{"message":"sensitive upstream body"}}`}
-	if got := publicProviderError(apiErr).Error(); strings.Contains(got, "sensitive") || strings.Contains(got, "upstream body") {
-		t.Fatalf("provider error leaked upstream body: %q", got)
+func TestPublicProviderErrorExposesProviderMessage(t *testing.T) {
+	apiErr := &openai.Error{
+		StatusCode: http.StatusBadRequest,
+		Message:    "model not found",
+		Code:       "model_not_found",
+	}
+	got := publicProviderError(apiErr).Error()
+	if !strings.Contains(got, "model not found") {
+		t.Fatalf("provider message missing: %q", got)
+	}
+	if !strings.Contains(got, "400 Bad Request") {
+		t.Fatalf("provider status missing: %q", got)
+	}
+}
+
+func TestPublicProviderErrorDropsHTMLPage(t *testing.T) {
+	err := errors.New("<html><head><title>502 Bad Gateway</title></head></html>")
+	got := publicProviderError(err).Error()
+	if strings.Contains(got, "<") {
+		t.Fatalf("provider error leaked markup: %q", got)
+	}
+	if !strings.Contains(got, "HTML error page") {
+		t.Fatalf("provider error did not name the HTML page: %q", got)
+	}
+}
+
+func TestPublicProviderErrorExplainsNonJSONResponse(t *testing.T) {
+	err := errors.New("invalid character '<' looking for beginning of value")
+	got := publicProviderError(err).Error()
+	if !strings.Contains(got, "non-JSON") {
+		t.Fatalf("provider error should explain non-JSON response: %q", got)
 	}
 }
 

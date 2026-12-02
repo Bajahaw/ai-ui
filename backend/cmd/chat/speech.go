@@ -159,7 +159,7 @@ func synthesizeMessageSpeech(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		log.Error("TTS speech request failed", "model", modelName, "err", err)
-		http.Error(w, "TTS request failed; check the provider configuration and server logs", http.StatusBadGateway)
+		http.Error(w, "TTS request failed: "+providers.ErrorText(err), http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()

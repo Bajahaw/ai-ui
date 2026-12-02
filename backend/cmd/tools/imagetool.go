@@ -63,7 +63,7 @@ func generateImageTool(args string, user string, convID string) providers.ToolOu
 
 	if err != nil {
 		log.Error("Image generation provider request failed", "err", err)
-		return providers.ToolOutput{Content: "error generating image: provider request failed; check server logs"}
+		return providers.ToolOutput{Content: "error generating image: " + providers.ErrorText(err)}
 	}
 
 	if len(res.Output) == 0 {

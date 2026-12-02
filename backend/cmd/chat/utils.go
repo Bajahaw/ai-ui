@@ -385,7 +385,7 @@ func enterAgentLoop(
 		log.Error("Error streaming chat completion after tool call", "err", err)
 		utils.SendStreamChunk(sc, utils.StreamChunk{
 			Type:    utils.EVENT_ERROR,
-			Payload: providerErrorMessage,
+			Payload: err.Error(),
 		})
 		return completion, err
 	}
