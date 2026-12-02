@@ -44,7 +44,10 @@ export const Tool = ({ className, ...props }: ToolProps) => (
 );
 
 export type ToolHeaderProps = {
+  /** Tool name shown as the header label. */
   type: string;
+  /** Tool name used for icon lookup. Defaults to `type`. */
+  iconName?: string;
   state: ToolCallState;
   className?: string;
   mcpUrl?: string;
@@ -88,6 +91,7 @@ const getStatusBadge = (status: ToolCallState) => {
 export const ToolHeader = ({
   className,
   type,
+  iconName,
   state,
   mcpUrl,
   ...props
@@ -95,8 +99,8 @@ export const ToolHeader = ({
   // Remember which URL failed so a new URL gets a fresh attempt
   const [failedUrl, setFailedUrl] = useState<string | undefined>();
 
-  // Extract tool name from "tool-<name>" format for built-in icon lookup
-  const toolName = type.startsWith("tool-") ? type.slice(5) : type;
+  // Icon comes from iconName when the label differs from the tool name.
+  const toolName = iconName ?? type;
 
   const faviconUrl = failedUrl !== mcpUrl ? getFaviconUrl(mcpUrl) : null;
 

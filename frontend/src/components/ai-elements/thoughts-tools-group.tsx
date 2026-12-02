@@ -35,7 +35,7 @@ import {
 } from "@/lib/toolCallState";
 import { cn } from "@/lib/utils";
 import { runBrowserSandbox } from "@/lib/sandbox/runner";
-import { unwrapToolCall } from "@/lib/toolCallDisplay";
+import { resolveToolCallDisplay } from "@/lib/toolCallDisplay";
 import { Badge } from "../ui/badge";
 
 type SettingsDataLike = {
@@ -77,9 +77,9 @@ const ToolCallItem = ({
   settingsData: SettingsDataLike;
   conversationFileIds?: string[];
 }) => {
-  const display = unwrapToolCall(toolCall);
-  const tool = settingsData.tools.find(
-    (candidate) => candidate.name === display.name,
+  const display = resolveToolCallDisplay(toolCall);
+  const iconTool = settingsData.tools.find(
+    (candidate) => candidate.name === display.iconName,
   );
   const initialState = getToolCallDisplayState(toolCall, settingsData.tools);
 
@@ -95,14 +95,15 @@ const ToolCallItem = ({
   return (
     <Tool key={toolCall.id} defaultOpen={false}>
       <ToolHeader
-        type={`tool-${display.name}` as `tool-${string}`}
+        type={display.name}
+        iconName={display.iconName}
         state={localState}
         mcpUrl={getToolCallIconSourceUrl(
-          display.name,
-          display.args,
-          tool?.mcp_server_id
+          display.iconName,
+          display.iconArgs,
+          iconTool?.mcp_server_id
             ? settingsData.mcpServers.find(
-                (mcpServer) => mcpServer.id === tool.mcp_server_id,
+                (mcpServer) => mcpServer.id === iconTool.mcp_server_id,
               )?.endpoint
             : undefined,
         )}
@@ -142,17 +143,21 @@ const getIconSourceUrlForToolCall = (
   toolCall: ToolCall,
   settingsData: SettingsDataLike,
 ) => {
-  const display = unwrapToolCall(toolCall);
-  const tool = settingsData.tools.find(
-    (candidate) => candidate.name === display.name,
+  const display = resolveToolCallDisplay(toolCall);
+  const iconTool = settingsData.tools.find(
+    (candidate) => candidate.name === display.iconName,
   );
-  const mcpEndpoint = tool?.mcp_server_id
+  const mcpEndpoint = iconTool?.mcp_server_id
     ? settingsData.mcpServers.find(
-        (mcpServer) => mcpServer.id === tool.mcp_server_id,
+        (mcpServer) => mcpServer.id === iconTool.mcp_server_id,
       )?.endpoint
     : undefined;
 
-  return getToolCallIconSourceUrl(display.name, display.args, mcpEndpoint);
+  return getToolCallIconSourceUrl(
+    display.iconName,
+    display.iconArgs,
+    mcpEndpoint,
+  );
 };
 
 const ToolSummaryIcon = ({
@@ -164,7 +169,7 @@ const ToolSummaryIcon = ({
 }) => {
   // Remember which URL failed so a new URL gets a fresh attempt
   const [failedUrl, setFailedUrl] = useState<string | undefined>();
-  const display = useMemo(() => unwrapToolCall(toolCall), [toolCall]);
+  const display = useMemo(() => resolveToolCallDisplay(toolCall), [toolCall]);
   const iconSourceUrl = useMemo(
     () => getIconSourceUrlForToolCall(toolCall, settingsData),
     [toolCall, settingsData],
@@ -177,7 +182,7 @@ const ToolSummaryIcon = ({
   if (!faviconUrl) {
     return (
       <span className={ICON_CHIP_CLASS} aria-hidden="true">
-        {createElement(getToolIcon(display.name), {
+        {createElement(getToolIcon(display.iconName), {
           className: "size-3 text-muted-foreground",
         })}
       </span>
@@ -190,7 +195,7 @@ const ToolSummaryIcon = ({
         src={faviconUrl}
         className="size-full object-cover"
         onError={() => setFailedUrl(iconSourceUrl)}
-        alt={`${display.name} icon`}
+        alt={`${display.iconName} icon`}
       />
     </span>
   );
@@ -250,7 +255,7 @@ export const ThoughtsToolsGroup = ({
 
   const briefToolName =
     toolCallCount > 0 && expiredToolCallCount !== toolCallCount
-      ? unwrapToolCall(toolCalls[toolCallCount - 1]).name
+      ? toolCalls[toolCallCount - 1].name
       : null;
 
   if (!hasReasoning && toolCalls.length === 0) {
@@ -262,8 +267,7 @@ export const ThoughtsToolsGroup = ({
   const lastToolCall = toolCalls[toolCalls.length - 1];
   const isCallingTool = lastToolCall && !lastToolCall.tool_output;
   const displayToolName =
-    briefToolName ||
-    (isCallingTool ? unwrapToolCall(lastToolCall).name : null);
+    briefToolName || (isCallingTool ? lastToolCall.name : null);
 
   const statusText = isStreaming
     ? displayToolName

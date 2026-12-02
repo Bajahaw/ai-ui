@@ -1,29 +1,33 @@
 import type { ToolCall } from "@/lib/api/types";
 
 export type DisplayToolCall = {
+  // Name and arguments exactly as shown in the UI. call_tool is shown as
+  // itself; only the icon is borrowed from the forwarded tool.
   name: string;
   args: string | undefined;
-  // True when this call was a call_tool wrapper around another tool.
-  wrapped: boolean;
+  // Tool whose icon/favicon represents the call.
+  iconName: string;
+  iconArgs: string | undefined;
 };
 
-const asIs = (toolCall: Pick<ToolCall, "name" | "args">): DisplayToolCall => ({
-  name: toolCall.name,
-  args: toolCall.args,
-  wrapped: false,
-});
-
 /**
- * Resolves the tool a call should be displayed as. call_tool forwards to a
- * deferred tool, so the UI shows the target's name, icon and arguments
- * instead of the wrapper's. Both nested objects and stringified nested JSON
- * are accepted.
+ * Resolves how a tool call should be displayed. call_tool forwards to a
+ * deferred tool, so its icon is taken from the target, but the wrapper's own
+ * name and arguments are kept. Both nested objects and stringified nested
+ * JSON are accepted.
  */
-export const unwrapToolCall = (
+export const resolveToolCallDisplay = (
   toolCall: Pick<ToolCall, "name" | "args">,
 ): DisplayToolCall => {
+  const asIs: DisplayToolCall = {
+    name: toolCall.name,
+    args: toolCall.args,
+    iconName: toolCall.name,
+    iconArgs: toolCall.args,
+  };
+
   if (toolCall.name !== "call_tool" || !toolCall.args) {
-    return asIs(toolCall);
+    return asIs;
   }
 
   try {
@@ -32,20 +36,20 @@ export const unwrapToolCall = (
       args?: unknown;
     };
     if (typeof parsed.name !== "string" || !parsed.name.trim()) {
-      return asIs(toolCall);
+      return asIs;
     }
 
-    let args: string;
+    let iconArgs: string;
     if (typeof parsed.args === "string") {
-      args = parsed.args;
+      iconArgs = parsed.args;
     } else if (parsed.args === undefined || parsed.args === null) {
-      args = "{}";
+      iconArgs = "{}";
     } else {
-      args = JSON.stringify(parsed.args);
+      iconArgs = JSON.stringify(parsed.args);
     }
 
-    return { name: parsed.name.trim(), args, wrapped: true };
+    return { ...asIs, iconName: parsed.name.trim(), iconArgs };
   } catch {
-    return asIs(toolCall);
+    return asIs;
   }
 };
