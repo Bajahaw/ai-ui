@@ -171,9 +171,12 @@ func (m *LoginManager) ensureServerLocked() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth/callback", m.handleCallback)
 	mux.HandleFunc("/cancel", m.handleCancel)
-	m.server = &http.Server{Handler: mux}
+	srv := &http.Server{Handler: mux}
+	m.server = srv
 	go func() {
-		_ = m.server.Serve(ln)
+		// Capture srv: maybeStopServerLocked clears m.server, and reading the
+		// field here could otherwise race into a nil dereference.
+		_ = srv.Serve(ln)
 	}()
 	return nil
 }
