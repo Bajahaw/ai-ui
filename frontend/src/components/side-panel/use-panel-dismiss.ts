@@ -1,7 +1,8 @@
 import { createContext, useContext } from "react";
 
 export type PanelDismissState = {
-  requestDismiss: () => void;
+  /** Returns false when an interceptor consumed the dismiss. */
+  requestDismiss: () => boolean;
   /** Return true to consume the dismiss (e.g. go back instead of closing). */
   registerDismissInterceptor: (interceptor: (() => boolean) | null) => void;
 };

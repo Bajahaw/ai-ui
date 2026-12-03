@@ -9,6 +9,7 @@ import {
 } from "react";
 import { cn } from "@/lib/utils";
 import { PanelDismissContext } from "./use-panel-dismiss";
+import { useSheetSwipeDismiss } from "./use-sheet-swipe";
 import "./side-panel.css";
 
 const desktopQuery = "(min-width: 1024px)";
@@ -56,6 +57,7 @@ export function SidePanel({
     () => false,
   );
   const panelRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const interceptorRef = useRef<(() => boolean) | null>(null);
 
@@ -66,9 +68,18 @@ export function SidePanel({
     [],
   );
   const requestDismiss = useCallback(() => {
-    if (interceptorRef.current?.()) return;
+    if (interceptorRef.current?.()) return false;
     onDismiss();
+    return true;
   }, [onDismiss]);
+  const canDismiss = useCallback(() => interceptorRef.current === null, []);
+
+  useSheetSwipeDismiss(panelRef, {
+    enabled: !desktop,
+    onDismiss: requestDismiss,
+    canDismiss,
+    backdropRef,
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -122,6 +133,7 @@ export function SidePanel({
   return (
     <div className="fixed inset-0 z-50">
       <div
+        ref={backdropRef}
         className="side-panel-backdrop absolute inset-0 bg-black/50"
         data-state="open"
         aria-hidden="true"
