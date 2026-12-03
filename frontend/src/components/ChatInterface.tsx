@@ -291,7 +291,7 @@ const PromptArea = memo(
     );
 
     return (
-      <div className="flex-shrink-0 flex justify-center !p-6 !pt-0">
+      <div className="flex-shrink-0 flex justify-center !px-3 !pb-3 !pt-0 sm:!px-6 sm:!pb-6">
         <PromptInput
           onSubmit={handleSubmit}
           className="chat-interface w-full max-w-3xl mx-auto"
@@ -1495,7 +1495,7 @@ export const ChatInterface = ({
             />
           </div>
         ) : (
-          <ConversationContent className="chat-interface w-full max-w-3xl mx-auto !px-5 lg:!px-3 lg:!pt-14">
+          <ConversationContent className="chat-interface w-full max-w-3xl mx-auto !px-3 sm:!px-5 lg:!px-3 lg:!pt-14">
             {messages.map((message, index) => {
               const stableKey = getMessageKey(message);
               return (

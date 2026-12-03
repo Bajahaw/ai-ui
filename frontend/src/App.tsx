@@ -380,7 +380,7 @@ function AppContent() {
       {/* Main Content */}
       <div className="chat-container overflow-hidden relative">
         {/* Solid header below lg; floating overlay on lg+ */}
-        <div className="flex justify-between items-center p-4 pb-2 shrink-0 lg:absolute lg:top-0 lg:inset-x-0 lg:z-20 lg:pointer-events-none">
+        <div className="flex justify-between items-center p-3 pb-2 shrink-0 sm:p-4 sm:pb-2 lg:absolute lg:top-0 lg:inset-x-0 lg:z-20 lg:pointer-events-none">
           <div className="flex items-center gap-3 lg:pointer-events-auto">
             <Button
               variant="ghost"
