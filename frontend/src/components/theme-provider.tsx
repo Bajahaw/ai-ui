@@ -6,6 +6,14 @@ import {
   applyAccentToDocument,
   resolveAccent,
 } from "@/lib/accent";
+import {
+  APP_SCALE_STORAGE_KEY,
+  DEFAULT_APP_SCALE,
+  type AppScale,
+  applyAppScaleToDocument,
+  currentAppScaleDefault,
+  resolveAppScale,
+} from "@/lib/app-scale";
 import { useSettings } from "@/hooks/useSettings";
 
 type Theme = "dark" | "light";
@@ -21,6 +29,8 @@ type ThemeProviderState = {
   setTheme: (theme: Theme) => void;
   accent: AccentId;
   setAccent: (accent: AccentId) => void;
+  scale: AppScale;
+  setScale: (scale: AppScale) => void;
 };
 
 const initialState: ThemeProviderState = {
@@ -28,6 +38,8 @@ const initialState: ThemeProviderState = {
   setTheme: () => null,
   accent: "neutral",
   setAccent: () => null,
+  scale: DEFAULT_APP_SCALE,
+  setScale: () => null,
 };
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
@@ -51,6 +63,14 @@ export function ThemeProvider({
   const [accent, setAccent] = useState<AccentId>(() =>
     resolveAccent(localStorage.getItem(ACCENT_STORAGE_KEY)),
   );
+  // The scale is per device: a phone and a desktop want different sizing, so
+  // it is not synced to the account. No stored value means "use the device
+  // default", which the boot script in index.html also applies pre-paint.
+  const [scale, setScaleState] = useState<AppScale>(() => {
+    const stored = localStorage.getItem(APP_SCALE_STORAGE_KEY);
+    return stored === null ? currentAppScaleDefault() : resolveAppScale(stored);
+  });
+
   const { settings } = useSettings();
   const remoteAccent = settings[ACCENT_SETTING_KEY];
 
@@ -64,6 +84,10 @@ export function ThemeProvider({
     applyAccentToDocument(accent);
     localStorage.setItem(ACCENT_STORAGE_KEY, accent);
   }, [accent]);
+
+  useEffect(() => {
+    applyAppScaleToDocument(scale);
+  }, [scale]);
 
   useEffect(() => {
     const root = window.document.documentElement;
@@ -102,6 +126,11 @@ export function ThemeProvider({
     },
     accent,
     setAccent,
+    scale,
+    setScale: (next: AppScale) => {
+      localStorage.setItem(APP_SCALE_STORAGE_KEY, String(next));
+      setScaleState(next);
+    },
   };
 
   return (

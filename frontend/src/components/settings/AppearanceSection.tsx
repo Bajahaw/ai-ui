@@ -4,6 +4,7 @@ import { Label } from "@/components/ui/label";
 import { useTheme } from "@/components/theme-provider";
 import { useSettingsData } from "@/hooks/useSettingsData";
 import { ACCENTS, ACCENT_SETTING_KEY, type AccentId } from "@/lib/accent";
+import { APP_SCALES } from "@/lib/app-scale";
 import { cn } from "@/lib/utils";
 
 const THEMES = [
@@ -12,7 +13,7 @@ const THEMES = [
 ] as const;
 
 export const AppearanceSection = () => {
-  const { theme, setTheme, accent, setAccent } = useTheme();
+  const { theme, setTheme, accent, setAccent, scale, setScale } = useTheme();
   const { updateSettingsLocal, saveSettings } = useSettingsData();
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -68,6 +69,48 @@ export const AppearanceSection = () => {
                 {label}
               </button>
             ))}
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <div className="flex items-baseline justify-between gap-3">
+              <Label className="!mb-0">Display scale</Label>
+              <span className="text-sm font-medium tabular-nums">{scale}%</span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Scales text and spacing to fit this screen. Saved on this device.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <div className="relative flex h-5 items-center">
+              <div className="pointer-events-none absolute inset-x-0 h-1.5 overflow-hidden rounded-full bg-border">
+                <div
+                  className="h-full rounded-full bg-primary"
+                  style={{
+                    width: `calc(0.5rem + (100% - 1rem) * ${
+                      APP_SCALES.indexOf(scale) / (APP_SCALES.length - 1)
+                    })`,
+                  }}
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={APP_SCALES.length - 1}
+                step={1}
+                value={APP_SCALES.indexOf(scale)}
+                onChange={(e) => setScale(APP_SCALES[Number(e.target.value)])}
+                aria-label="Display scale"
+                aria-valuetext={`${scale}%`}
+                className="relative z-10 h-5 w-full cursor-pointer appearance-none rounded-full bg-transparent outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-background [&::-moz-range-thumb]:bg-primary [&::-moz-range-track]:bg-transparent [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-background [&::-webkit-slider-thumb]:bg-primary"
+              />
+            </div>
+            <div className="flex justify-between px-0.5 text-xs tabular-nums text-muted-foreground">
+              {APP_SCALES.map((value) => (
+                <span key={value}>{value}%</span>
+              ))}
+            </div>
           </div>
         </div>
 
