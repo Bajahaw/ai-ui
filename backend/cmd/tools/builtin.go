@@ -19,8 +19,8 @@ import (
 // Syncing does not depend on remembering the bump: the stored marker also
 // carries the content hash, so any change to the definitions reaches users.
 const (
-	builtInToolsVersion = 8
-	builtInToolsHash    = "4a920890cac445a29b906bf71b8b4fc9defb5a23c97cb112b7e665d56cfef4fb"
+	builtInToolsVersion = 10
+	builtInToolsHash    = "4999bc7c3a2335af507816cf877f26027599827e136353e687c7a43ea7d1ce47"
 )
 
 // GetBuiltInTools returns the platform built-in tools.
@@ -66,15 +66,8 @@ func GetBuiltInTools() []*Tool {
 		{
 			ID:          uuid.New().String(),
 			Name:        "list_tools",
-			Description: "List available tools with a one-line description each.",
-			InputSchema: `{"type":"object","properties":{"query":{"type":"string","description":"Optional case-insensitive substring matched against tool name or description."},"server":{"type":"string","description":"Optional case-insensitive substring matched against the tool's server name (e.g. \"jira\")."},"limit":{"type":"integer","description":"Maximum number of tools to return (default 100, max 500)."}}}`,
-			IsEnabled:   true,
-		},
-		{
-			ID:          uuid.New().String(),
-			Name:        "get_tool_schema",
-			Description: "Get the full description and input schema of tools by name.",
-			InputSchema: `{"type":"object","properties":{"names":{"type":"array","items":{"type":"string"},"description":"Tool names to look up (max 20)."}},"required":["names"]}`,
+			Description: "List available tools, optionally with descriptions and schemas.",
+			InputSchema: `{"type":"object","properties":{"query":{"type":"string","description":"Case-insensitive terms matched against tool name or description."},"server":{"type":"string","description":"Case-insensitive substring matched against the tool's server name."},"names":{"type":"array","items":{"type":"string"},"description":"Exact tool names to look up. Non-empty overrides query/server."},"include_description":{"type":"boolean","description":"Include each tool's description.","default":false},"include_schema":{"type":"boolean","description":"Include each tool's full input schema.","default":false},"limit":{"type":"integer","description":"Maximum number of tools to return. Omit for all."}}}`,
 			IsEnabled:   true,
 		},
 		{

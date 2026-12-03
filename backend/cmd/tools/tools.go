@@ -77,23 +77,41 @@ func executeTool(ctx context.Context, toolCall providers.ToolCall, user, convID 
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
-		return providers.ToolOutput{Content: "Tool call was cancelled."}
+		return toolError(codeCancelled, "tool call was cancelled.")
 	}
 
 	tool, err := tools.GetByName(toolCall.Name, user)
 	if err != nil {
 		log.Error("Error retrieving tool", "err", err)
-		return providers.ToolOutput{Content: "Error occurred while retrieving tool."}
+		return toolError(codeUnknownTool, "Unknown tool %q. Use list_tools to find the exact name.", toolCall.Name)
 	}
 	// The model may name any tool, not only the ones it was sent.
 	if !tool.IsEnabled {
-		return providers.ToolOutput{Content: fmt.Sprintf("Tool '%s' is disabled.", tool.Name)}
+		return toolError(codeDisabled, "tool %q is disabled.", tool.Name)
 	}
 
 	server, err := mcps.GetByID(tool.MCPServerID, user)
 	if err != nil {
 		log.Error("Error retrieving MCP server", "err", err)
-		return providers.ToolOutput{Content: "Error occurred while retrieving MCP server."}
+		return toolError(codeServer, "could not load the MCP server for tool %q.", tool.Name)
+	}
+
+	builtIn := strings.HasPrefix(server.ID, "default")
+	var args map[string]any
+	rawArgs := strings.TrimSpace(toolCall.Args)
+	if rawArgs == "" {
+		rawArgs = "{}"
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+		return toolError(codeInvalidArgs, "tool %q: arguments are not valid JSON: %v", tool.Name, err)
+	}
+	// Built-in handlers keep their own permissive argument parsing (for
+	// example call_tool accepts stringified nested args), so schema
+	// validation only applies to remote MCP tools.
+	if !builtIn {
+		if err := validateToolArgs(tool, args); err != nil {
+			return toolError(codeInvalidArgs, "%v", err)
+		}
 	}
 
 	// Inherit generation cancel; still bound individual tool runtime.
@@ -121,17 +139,17 @@ func executeTool(ctx context.Context, toolCall providers.ToolCall, user, convID 
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.Canceled) {
-				return providers.ToolOutput{Content: "Tool call was cancelled."}
+				return toolError(codeCancelled, "tool call was cancelled.")
 			}
-			return providers.ToolOutput{Content: "Tool call approval timed out."}
+			return toolError(codeApprovalTimeout, "approval timed out for tool %q.", tool.Name)
 		case approved := <-responseChan:
 			if !approved {
-				return providers.ToolOutput{Content: "Tool call was not approved."}
+				return toolError(codeApprovalDenied, "tool call %q was not approved.", tool.Name)
 			}
 		}
 	}
 
-	if strings.HasPrefix(server.ID, "default") {
+	if builtIn {
 		switch tool.Name {
 		case "read_skill":
 			return readSkillTool(toolCall.Args, user)
@@ -147,8 +165,6 @@ func executeTool(ctx context.Context, toolCall providers.ToolCall, user, convID 
 			return httpRequestTool(toolCall.Args, user)
 		case "list_tools":
 			return listToolsTool(toolCall.Args, user)
-		case "get_tool_schema":
-			return getToolSchemaTool(toolCall.Args, user)
 		case "call_tool":
 			return callToolTool(ctx, toolCall, user, convID)
 		case "browser_sandbox":
@@ -159,19 +175,16 @@ func executeTool(ctx context.Context, toolCall providers.ToolCall, user, convID 
 	log.Debug("Executing MCP tool", "tool", tool.Name, "server", server.Name, "args", toolCall.Args)
 	log.Debug("MCP tool input schema", "schema", tool.InputSchema, "args", toolCall.Args)
 
-	var args map[string]any
-	if err := json.Unmarshal([]byte(toolCall.Args), &args); err != nil {
-		log.Error("Error unmarshaling tool arguments", "err", err)
-		return providers.ToolOutput{Content: "Error parsing tool arguments."}
-	}
-
 	result, err := mcpSessionManager.callTool(ctx, *server, &mcp.CallToolParams{
-		Name:      toolCall.Name,
+		Name:      tool.Name,
 		Arguments: args,
 	})
 	if err != nil {
 		log.Error("Error calling tool on MCP server", "err", err)
-		return providers.ToolOutput{Content: "Tool execution failed!"}
+		if ctx.Err() != nil {
+			return toolError(codeCancelled, "tool %q was cancelled.", tool.Name)
+		}
+		return toolError(codeTransport, "tool %q failed: %s", tool.Name, providers.ErrorText(err))
 	}
 
 	out := parseMCPToolResult(result, user)

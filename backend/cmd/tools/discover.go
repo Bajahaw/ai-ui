@@ -12,18 +12,13 @@ import (
 
 // Servers with more enabled tools than this are "deferred": their schemas
 // are left out of the request's tool list (hundreds of schemas would
-// dominate the prompt) and the model reaches them through list_tools /
-// get_tool_schema, or sandbox.callTool inside the browser sandbox. Direct
-// calls keep working regardless - execution looks tools up in the database,
-// not in the prompt - and the system prompt lists their tool names.
+// dominate the prompt) and the model reaches them through list_tools, or
+// sandbox.callTool inside the browser sandbox. Direct calls keep working
+// regardless - execution looks tools up in the database, not in the prompt -
+// and the system prompt lists their tool names.
 const (
 	promptDeferThreshold = 5
 	promptNameLimit      = 60
-	listToolsDefault     = 100
-	listToolsMax         = 500
-	listToolsDescRunes   = 200
-	getSchemaMaxNames    = 20
-	getSchemaMaxRunes    = 8000
 )
 
 // DeferredServerSummary describes one deferred server for the system prompt.
@@ -43,7 +38,7 @@ func deferredServerIDs(user string) map[string]bool {
 	}
 	out := map[string]bool{}
 	for id, n := range counts {
-		// The built-in server owns list_tools / get_tool_schema. Deferring it
+		// The built-in server owns list_tools. Deferring it
 		// would leave the model with no tools at all and no way to discover
 		// the deferred ones.
 		if n > promptDeferThreshold && !isBuiltInServer(id) {
@@ -113,33 +108,35 @@ func DeferredServerSummaries(user string) []DeferredServerSummary {
 
 func listToolsTool(args, user string) providers.ToolOutput {
 	var params struct {
-		Query  string `json:"query"`
-		Server string `json:"server"`
-		Limit  int    `json:"limit"`
+		Query              string   `json:"query"`
+		Server             string   `json:"server"`
+		Names              []string `json:"names"`
+		IncludeDescription bool     `json:"include_description"`
+		IncludeSchema      bool     `json:"include_schema"`
+		Limit              int      `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(args), &params); err != nil {
-		return providers.ToolOutput{Content: fmt.Sprintf("error decoding arguments: %v", err)}
+		return toolError(codeInvalidArgs, "could not decode arguments: %v", err)
 	}
-	limit := params.Limit
-	if limit <= 0 {
-		limit = listToolsDefault
-	}
-	if limit > listToolsMax {
-		limit = listToolsMax
-	}
-	query := strings.ToLower(strings.TrimSpace(params.Query))
-	serverQuery := strings.ToLower(strings.TrimSpace(params.Server))
 
-	deferred := deferredServerIDs(user)
 	servers := mcps.GetAll(user)
 	serverName := make(map[string]string, len(servers))
 	for _, s := range servers {
 		serverName[s.ID] = s.Name
 	}
 
+	if names := cleanToolNames(params.Names); len(names) > 0 {
+		return lookupTools(names, params.IncludeDescription, params.IncludeSchema, params.Limit, user, serverName)
+	}
+
+	queryTerms := strings.Fields(strings.ToLower(strings.TrimSpace(params.Query)))
+	serverQuery := strings.ToLower(strings.TrimSpace(params.Server))
+
+	deferred := deferredServerIDs(user)
+
 	type row struct {
-		name, desc, server string
-		deferred           bool
+		name, desc, schema, server string
+		deferred                   bool
 	}
 	var rows []row
 	for _, t := range tools.GetAll(user) {
@@ -154,99 +151,117 @@ func listToolsTool(args, user string) providers.ToolOutput {
 			continue
 		}
 		desc := t.Description
-		if query != "" &&
-			!strings.Contains(strings.ToLower(t.Name), query) &&
-			!strings.Contains(strings.ToLower(desc), query) {
+		matches := true
+		for _, term := range queryTerms {
+			if !strings.Contains(strings.ToLower(t.Name), term) &&
+				!strings.Contains(strings.ToLower(desc), term) {
+				matches = false
+				break
+			}
+		}
+		if !matches {
 			continue
 		}
-		rows = append(rows, row{t.Name, desc, server, deferred[t.MCPServerID]})
+		rows = append(rows, row{t.Name, desc, t.InputSchema, server, deferred[t.MCPServerID]})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].name < rows[j].name })
 
+	shown := len(rows)
+	if params.Limit > 0 && params.Limit < shown {
+		shown = params.Limit
+	}
+
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d matching tool(s), showing %d", len(rows), min(limit, len(rows)))
-	if query != "" {
+	fmt.Fprintf(&b, "%d matching tool(s)", len(rows))
+	if shown < len(rows) {
+		fmt.Fprintf(&b, ", showing %d", shown)
+	}
+	if len(queryTerms) > 0 {
 		fmt.Fprintf(&b, " (query: %q)", params.Query)
 	}
 	if serverQuery != "" {
 		fmt.Fprintf(&b, " (server: %q)", params.Server)
 	}
 	b.WriteString(".\n")
-	shown := 0
-	for _, r := range rows {
-		if shown >= limit {
-			break
-		}
-		shown++
+	for _, r := range rows[:shown] {
 		b.WriteString("- ")
 		b.WriteString(r.name)
 		if r.deferred {
 			b.WriteString(" [deferred]")
 		}
-		if r.desc != "" {
+		if params.IncludeDescription && r.desc != "" {
 			b.WriteString(": ")
-			b.WriteString(truncateRunes(strings.TrimSpace(r.desc), listToolsDescRunes))
+			b.WriteString(strings.TrimSpace(r.desc))
 		}
 		fmt.Fprintf(&b, " (server: %s)\n", r.server)
+		if params.IncludeSchema {
+			schema := r.schema
+			if schema == "" {
+				schema = "(no schema)"
+			}
+			b.WriteString("  schema: ")
+			b.WriteString(schema)
+			b.WriteByte('\n')
+		}
 	}
 	if rest := len(rows) - shown; rest > 0 {
-		fmt.Fprintf(&b, "...and %d more (narrow the query or raise the limit)\n", rest)
+		fmt.Fprintf(&b, "...and %d more (raise the limit)\n", rest)
 	}
-	b.WriteString("\nUse get_tool_schema({\"names\": [...]}) for a tool's parameters.")
+	if !params.IncludeDescription && !params.IncludeSchema {
+		b.WriteString("\nUse names or filters with include_description/include_schema for details.")
+	}
 	return providers.ToolOutput{Content: b.String()}
 }
 
-func getToolSchemaTool(args, user string) providers.ToolOutput {
-	var params struct {
-		Names []string `json:"names"`
+func cleanToolNames(names []string) []string {
+	cleaned := make([]string, 0, len(names))
+	for _, name := range names {
+		if name = strings.TrimSpace(name); name != "" {
+			cleaned = append(cleaned, name)
+		}
 	}
-	if err := json.Unmarshal([]byte(args), &params); err != nil {
-		return providers.ToolOutput{Content: fmt.Sprintf("error decoding arguments: %v", err)}
-	}
-	if len(params.Names) == 0 {
-		return providers.ToolOutput{Content: "Error: 'names' is required."}
-	}
-	if len(params.Names) > getSchemaMaxNames {
-		params.Names = params.Names[:getSchemaMaxNames]
-	}
+	return cleaned
+}
 
-	servers := mcps.GetAll(user)
-	serverName := make(map[string]string, len(servers))
-	for _, s := range servers {
-		serverName[s.ID] = s.Name
+func lookupTools(names []string, includeDescription, includeSchema bool, limit int, user string, serverName map[string]string) providers.ToolOutput {
+	cleaned := cleanToolNames(names)
+	if len(cleaned) == 0 {
+		return toolError(codeInvalidArgs, "'names' must contain at least one tool name.")
+	}
+	if limit > 0 && len(cleaned) > limit {
+		cleaned = cleaned[:limit]
 	}
 
 	var b strings.Builder
-	for _, name := range params.Names {
-		name = strings.TrimSpace(name)
-		b.WriteString("- ")
-		b.WriteString(name)
+	for _, name := range cleaned {
 		tool, err := tools.GetByName(name, user)
 		if err != nil {
-			b.WriteString(": unknown tool (use list_tools)\n")
+			fmt.Fprintf(&b, "- %s: unknown tool (use list_tools)\n", name)
 			continue
 		}
 		if !tool.IsEnabled {
-			b.WriteString(": disabled\n")
+			fmt.Fprintf(&b, "- %s: disabled\n", tool.Name)
 			continue
 		}
 		server := serverName[tool.MCPServerID]
 		if server == "" {
 			server = "built-in"
 		}
-		fmt.Fprintf(&b, " (server: %s)\n", server)
-		if tool.Description != "" {
+		fmt.Fprintf(&b, "- %s (server: %s)\n", tool.Name, server)
+		if includeDescription && tool.Description != "" {
 			b.WriteString("  description: ")
 			b.WriteString(strings.TrimSpace(tool.Description))
 			b.WriteByte('\n')
 		}
-		schema := tool.InputSchema
-		if schema == "" {
-			schema = "(no schema)"
+		if includeSchema {
+			schema := tool.InputSchema
+			if schema == "" {
+				schema = "(no schema)"
+			}
+			b.WriteString("  schema: ")
+			b.WriteString(schema)
+			b.WriteByte('\n')
 		}
-		b.WriteString("  schema: ")
-		b.WriteString(truncateRunes(schema, getSchemaMaxRunes))
-		b.WriteByte('\n')
 	}
 	return providers.ToolOutput{Content: strings.TrimSpace(b.String())}
 }
@@ -268,15 +283,15 @@ func callToolTool(ctx context.Context, outer providers.ToolCall, user, convID st
 		Args json.RawMessage `json:"args"`
 	}
 	if err := json.Unmarshal([]byte(outer.Args), &params); err != nil {
-		return providers.ToolOutput{Content: fmt.Sprintf("error decoding arguments: %v", err)}
+		return toolError(codeInvalidArgs, "could not decode arguments: %v", err)
 	}
 
 	name := strings.TrimSpace(params.Name)
 	if name == "" {
-		return providers.ToolOutput{Content: "Error: 'name' is required."}
+		return toolError(codeInvalidArgs, "'name' is required.")
 	}
 	if name == "call_tool" {
-		return providers.ToolOutput{Content: "Error: call_tool cannot call itself."}
+		return toolError(codeInvalidArgs, "call_tool cannot call itself.")
 	}
 
 	args := strings.TrimSpace(string(params.Args))
@@ -295,22 +310,22 @@ func callToolTool(ctx context.Context, outer providers.ToolCall, user, convID st
 	}
 	var argsObj map[string]any
 	if err := json.Unmarshal([]byte(args), &argsObj); err != nil {
-		return providers.ToolOutput{Content: "Error: 'args' must be a JSON object."}
+		return toolError(codeInvalidArgs, "'args' must be a JSON object.")
 	}
 
 	target, err := tools.GetByName(name, user)
 	if err != nil {
-		return providers.ToolOutput{Content: fmt.Sprintf("Unknown tool '%s'. Use list_tools to find the exact name.", name)}
+		return toolError(codeUnknownTool, "Unknown tool %q. Use list_tools to find the exact name.", name)
 	}
 	if !target.IsEnabled {
-		return providers.ToolOutput{Content: fmt.Sprintf("Tool '%s' is disabled.", name)}
+		return toolError(codeDisabled, "tool %q is disabled.", target.Name)
 	}
 
 	// call_tool itself is approval-gated (see GetBuiltInTools); that single
 	// approval covers the forwarded call.
 	return executeNestedTool(ctx, providers.ToolCall{
 		ID:   outer.ID,
-		Name: name,
+		Name: target.Name,
 		Args: args,
 	}, user, convID, true)
 }

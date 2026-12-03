@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"reflect"
 	"strings"
 
 	"github.com/Bajahaw/ai-ui/cmd/providers"
@@ -20,19 +21,28 @@ func parseMCPToolResult(result *mcp.CallToolResult, user string) providers.ToolO
 
 	var textParts []string
 	var fileID string
+	var structured string
 
 	if result.StructuredContent != nil {
 		if b, err := json.Marshal(result.StructuredContent); err == nil && string(b) != "null" {
-			textParts = append(textParts, string(b))
+			structured = string(b)
+			textParts = append(textParts, structured)
 		}
 	}
 
 	for _, c := range result.Content {
 		switch v := c.(type) {
 		case *mcp.TextContent:
-			if strings.TrimSpace(v.Text) != "" {
-				textParts = append(textParts, v.Text)
+			if strings.TrimSpace(v.Text) == "" {
+				continue
 			}
+			// MCP servers SHOULD mirror structuredContent into a text block for
+			// older clients. This client reads structuredContent, so keeping
+			// both sends the same payload twice.
+			if structured != "" && sameJSON(v.Text, structured) {
+				continue
+			}
+			textParts = append(textParts, v.Text)
 
 		case *mcp.ImageContent:
 			id, err := persistMCPBinary(v.Data, v.MIMEType, "mcp-image", user)
@@ -94,10 +104,25 @@ func parseMCPToolResult(result *mcp.CallToolResult, user string) providers.ToolO
 		content = "Tool returned no content."
 	}
 	if result.IsError {
-		content = "Tool error: " + content
+		content = "[" + codeToolError + "] " + content
 	}
 
 	return providers.ToolOutput{Content: content, FileID: fileID}
+}
+
+// sameJSON compares two payloads by value so a pretty-printed text fallback
+// still matches its compact structured form.
+func sameJSON(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == b {
+		return true
+	}
+	var av, bv any
+	if json.Unmarshal([]byte(a), &av) != nil || json.Unmarshal([]byte(b), &bv) != nil {
+		return false
+	}
+	return reflect.DeepEqual(av, bv)
 }
 
 func takeFileID(currentID, newID string) string {

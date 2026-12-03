@@ -120,12 +120,15 @@ func TestListToolsTool_MarksDeferredAndFilters(t *testing.T) {
 	if !strings.Contains(out.Content, "server1_tool_0") {
 		t.Fatalf("small server tools missing: %s", out.Content[:200])
 	}
-	if !strings.Contains(out.Content, "get_tool_schema") {
+	if !strings.Contains(out.Content, "include_description") {
 		t.Fatalf("next-step hint missing: %s", out.Content[:200])
+	}
+	if strings.Contains(out.Content, "Does thing 0") {
+		t.Fatalf("descriptions must be opt-in: %s", out.Content[:300])
 	}
 
 	// Query filter matches name and description, case-insensitively.
-	out = listToolsTool(`{"query":"DOES THING 1"}`, "testuser")
+	out = listToolsTool(`{"query":"DOES THING 1","include_description":true}`, "testuser")
 	if strings.Contains(out.Content, "big_tool_0") || !strings.Contains(out.Content, "Does thing 1") {
 		t.Fatalf("query filter broken: %s", out.Content[:300])
 	}
@@ -135,9 +138,15 @@ func TestListToolsTool_MarksDeferredAndFilters(t *testing.T) {
 	if strings.Contains(out.Content, "server1_tool_0") || !strings.Contains(out.Content, "big_tool_0") {
 		t.Fatalf("server filter broken: %s", out.Content[:300])
 	}
+
+	// Limit is optional, but narrows when provided.
+	out = listToolsTool(`{"limit":1}`, "testuser")
+	if !strings.Contains(out.Content, "showing 1") || !strings.Contains(out.Content, "...and ") {
+		t.Fatalf("limit broken: %s", out.Content[:300])
+	}
 }
 
-func TestGetToolSchemaTool(t *testing.T) {
+func TestListToolsTool_NamesDetails(t *testing.T) {
 	db := setupDiscoverTest(t)
 	if _, err := db.Exec(
 		`INSERT INTO MCPServers (id, name, endpoint, api_key, user) VALUES ('big', 'Big MCP', 'http://localhost', '', 'testuser')`,
@@ -153,11 +162,9 @@ func TestGetToolSchemaTool(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out := getToolSchemaTool(`{"names":["big_tool_0","nope","big_disabled"]}`, "testuser")
+	out := listToolsTool(`{"names":["big_tool_0","nope","big_disabled"]}`, "testuser")
 	for _, want := range []string{
 		"- big_tool_0 (server: Big MCP)",
-		"description: Does thing 0",
-		`schema: {"type":"object","properties":{"x":{"type":"integer"}}}`,
 		"- nope: unknown tool (use list_tools)",
 		"- big_disabled: disabled",
 	} {
@@ -165,9 +172,62 @@ func TestGetToolSchemaTool(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, out.Content)
 		}
 	}
+	if strings.Contains(out.Content, "description:") || strings.Contains(out.Content, "schema:") {
+		t.Fatalf("details must be opt-in:\n%s", out.Content)
+	}
 
-	if out := getToolSchemaTool(`{}`, "testuser"); !strings.Contains(out.Content, "'names' is required") {
-		t.Fatalf("empty names: %s", out.Content)
+	out = listToolsTool(`{"names":["big_tool_0"],"include_description":true,"include_schema":true}`, "testuser")
+	for _, want := range []string{
+		"- big_tool_0 (server: Big MCP)",
+		"description: Does thing 0",
+		`schema: {"type":"object","properties":{"x":{"type":"integer"}}}`,
+	} {
+		if !strings.Contains(out.Content, want) {
+			t.Fatalf("missing %q in:\n%s", want, out.Content)
+		}
+	}
+
+	// Empty names falls back to a normal listing instead of erroring.
+	out = listToolsTool(`{"names":[]}`, "testuser")
+	if !strings.Contains(out.Content, "matching tool(s)") || strings.Contains(out.Content, "[invalid_args]") {
+		t.Fatalf("empty names should list tools: %s", out.Content)
+	}
+
+	// Schemas can be requested without names; the batch is capped.
+	out = listToolsTool(`{"include_schema":true}`, "testuser")
+	if strings.Contains(out.Content, "[invalid_args]") || !strings.Contains(out.Content, "schema:") {
+		t.Fatalf("schema listing without names: %s", out.Content)
+	}
+
+	// Query + limit + schemas is the common discovery shape.
+	out = listToolsTool(`{"query":"does thing 1","include_schema":true,"limit":1}`, "testuser")
+	for _, want := range []string{"big_tool_1", "schema:"} {
+		if !strings.Contains(out.Content, want) {
+			t.Fatalf("missing %q in filtered schema listing:\n%s", want, out.Content)
+		}
+	}
+}
+
+func TestListToolsTool_ReturnsFullSchema(t *testing.T) {
+	db := setupDiscoverTest(t)
+	if _, err := db.Exec(
+		`INSERT INTO MCPServers (id, name, endpoint, api_key, user) VALUES ('big', 'Big MCP', 'http://localhost', '', 'testuser')`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	longSchema := `{"type":"object","properties":{"blob":{"type":"string","description":"` +
+		strings.Repeat("x", 9000) + `END"}}}`
+	if _, err := db.Exec(
+		`INSERT INTO Tools (id, mcp_server_id, name, description, input_schema, require_approval, is_enabled)
+		 VALUES ('big-long', 'big', 'big_long', 'long schema', ?, 0, 1)`,
+		longSchema,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	out := listToolsTool(`{"names":["big_long"],"include_schema":true}`, "testuser")
+	if !strings.Contains(out.Content, "END") || !strings.Contains(out.Content, longSchema) {
+		t.Fatalf("schema was truncated: %d chars", len(out.Content))
 	}
 }
 
@@ -200,8 +260,11 @@ func TestGetPromptTools_CallToolIsNeverConditional(t *testing.T) {
 	if !got["call_tool"] {
 		t.Fatal("call_tool must be present regardless of deferral")
 	}
-	if !got["list_tools"] || !got["get_tool_schema"] {
+	if !got["list_tools"] {
 		t.Fatalf("built-ins must never be deferred: %v", got)
+	}
+	if got["get_tool_schema"] {
+		t.Fatalf("get_tool_schema should be folded into list_tools: %v", got)
 	}
 
 	if _, err := db.Exec(
@@ -215,7 +278,7 @@ func TestGetPromptTools_CallToolIsNeverConditional(t *testing.T) {
 	if !got["call_tool"] {
 		t.Fatal("adding a deferred server must not change the built-in schema")
 	}
-	if !got["list_tools"] || !got["get_tool_schema"] {
+	if !got["list_tools"] {
 		t.Fatal("deferring another server must not remove built-ins")
 	}
 }

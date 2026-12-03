@@ -175,7 +175,7 @@ func TestParseMCPToolResult_StructuredContentAndIsError(t *testing.T) {
 		},
 	}, "u1")
 
-	if !strings.HasPrefix(out.Content, "Tool error:") {
+	if !strings.HasPrefix(out.Content, "[tool_error]") {
 		t.Fatalf("expected error prefix: %q", out.Content)
 	}
 	if !strings.Contains(out.Content, `"code":42`) {
@@ -183,6 +183,38 @@ func TestParseMCPToolResult_StructuredContentAndIsError(t *testing.T) {
 	}
 	if !strings.Contains(out.Content, "failed") {
 		t.Fatalf("expected text: %q", out.Content)
+	}
+}
+
+func TestParseMCPToolResult_DedupesStructuredFallback(t *testing.T) {
+	setupMCPResultTest(t)
+
+	payload := map[string]any{"code": 42, "msg": "nope"}
+	pretty := "{\n  \"code\": 42,\n  \"msg\": \"nope\"\n}"
+
+	out := parseMCPToolResult(&mcp.CallToolResult{
+		StructuredContent: payload,
+		Content: []mcp.Content{
+			&mcp.TextContent{Text: pretty},
+		},
+	}, "u1")
+
+	if strings.Count(out.Content, `"code":42`) != 1 {
+		t.Fatalf("structured payload should appear once: %q", out.Content)
+	}
+	if strings.Contains(out.Content, "\n  \"code\"") {
+		t.Fatalf("text fallback should be dropped when it mirrors structured content: %q", out.Content)
+	}
+
+	// A genuinely different text rendering is kept alongside the structure.
+	out = parseMCPToolResult(&mcp.CallToolResult{
+		StructuredContent: payload,
+		Content: []mcp.Content{
+			&mcp.TextContent{Text: "rendered for a human"},
+		},
+	}, "u1")
+	if !strings.Contains(out.Content, `"code":42`) || !strings.Contains(out.Content, "rendered for a human") {
+		t.Fatalf("distinct content missing: %q", out.Content)
 	}
 }
 

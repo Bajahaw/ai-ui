@@ -96,8 +96,36 @@ func TestExecuteMCPTool_RejectsDisabledTool(t *testing.T) {
 	if err := tools.SaveAll([]*Tool{&echo}); err != nil {
 		t.Fatal(err)
 	}
-	if out := ExecuteMCPTool(context.Background(), call, "testuser", "conv"); out.Content != "Tool 'echo' is disabled." {
+	if out := ExecuteMCPTool(context.Background(), call, "testuser", "conv"); !strings.Contains(out.Content, `tool "echo" is disabled`) {
 		t.Fatalf("disabled tool: got %q", out.Content)
+	}
+}
+
+func TestExecuteMCPTool_RejectsInvalidArgsBeforeCallingServer(t *testing.T) {
+	endpoint := startTestMCPServer(t)
+	setupOAuthTest(t)
+
+	saveServerReq(t, map[string]any{
+		"name": "Plain MCP", "endpoint": endpoint, "api_key": "", "headers": map[string]string{},
+	})
+
+	call := providers.ToolCall{ID: "c1", Name: "echo", Args: `{"txt":"hi"}`}
+	out := ExecuteMCPTool(context.Background(), call, "testuser", "conv")
+	if !strings.HasPrefix(out.Content, "[invalid_args]") {
+		t.Fatalf("expected invalid_args, got %q", out.Content)
+	}
+	for _, want := range []string{
+		`missing required argument "text"`,
+		`found similar argument "txt"`,
+	} {
+		if !strings.Contains(out.Content, want) {
+			t.Fatalf("missing %q in:\n%s", want, out.Content)
+		}
+	}
+
+	call.Args = `{"text":"hi"}`
+	if out := ExecuteMCPTool(context.Background(), call, "testuser", "conv"); out.Content != "hi" {
+		t.Fatalf("valid call: got %q", out.Content)
 	}
 }
 
