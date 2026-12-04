@@ -14,7 +14,14 @@ import (
 	"github.com/google/uuid"
 )
 
-const defaultCodexVersion = "0.144.1"
+// The ChatGPT backend filters its model catalog by the advertised Codex
+// client version: a model is listed only when client_version >= its
+// minimal_client_version. Keep this current so new models are visible.
+const defaultCodexVersion = "0.174.0"
+
+// The backend also gates catalog visibility and model access on the client
+// identity, not just the OAuth token.
+const codexOriginator = "codex_cli_rs"
 
 // ModelInfo is a Codex model entry.
 type ModelInfo struct {
@@ -95,6 +102,15 @@ func (c *Client) authHeaders(t *Tokens) http.Header {
 	h.Set("chatgpt-account-id", t.AccountID)
 	h.Set("Content-Type", "application/json")
 	h.Set("Accept", "text/event-stream, application/json")
+	// The backend gates both catalog visibility and model access on the
+	// client identity, not just the OAuth token.
+	ver := c.CodexVer
+	if ver == "" {
+		ver = defaultCodexVersion
+	}
+	h.Set("originator", codexOriginator)
+	h.Set("User-Agent", codexOriginator+"/"+ver)
+	h.Set("version", ver)
 	if t.IsFedRamp {
 		h.Set("X-OpenAI-Fedramp", "true")
 	}
@@ -496,7 +512,7 @@ func buildResponsesBody(model string, messages []ChatMessage, tools []ToolDef, r
 				"type":        "function",
 				"name":        t.Name,
 				"description": t.Description,
-				"parameters":   params,
+				"parameters":  params,
 			})
 		}
 		body["tools"] = toolList
