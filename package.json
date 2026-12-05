@@ -5,7 +5,11 @@
     "frontend"
   ],
   "overrides": {
-    "katex": "^0.19.0"
+    "katex": "^0.19.0",
+    "cross-spawn": "^7.1.2",
+    "glob": "^14.0.7",
+    "serialize-javascript": "^7.1.4",
+    "terser": "^5.51.4"
   },
   "scripts": {
     "dev": "cd frontend && npm run dev",
