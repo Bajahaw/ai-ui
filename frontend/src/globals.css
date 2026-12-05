@@ -528,14 +528,19 @@ code:not(pre code) {
 /*
  * On-screen keyboard.
  *
- * useKeyboardInset publishes the visual viewport height as --vv-height (per
- * frame on the chat column; on <html> for panels/dialogs). Only the chat column
- * shrinks: the app shell and sidebar stay full height because the keyboard
- * covers their bottoms, and resizing the virtualized sidebar every frame is
- * expensive. Unlayered on purpose so these beat Tailwind's `inset-0` utilities.
+ * useKeyboardInset animates the chat column's height inline (px), so this is
+ * only the pre-hydration fallback. --vv-height is no longer read here: it is an
+ * inherited custom property published on <html> for panels/dialogs only, and
+ * having the column depend on it forced the whole message list to restyle on
+ * every animation frame.
+ *
+ * Only the chat column shrinks: the app shell and sidebar stay full height
+ * because the keyboard covers their bottoms, and resizing the virtualized
+ * sidebar every frame is expensive. Unlayered on purpose so these beat
+ * Tailwind's `inset-0` utilities.
  */
 .chat-container {
-  height: var(--vv-height, 100dvh);
+  height: 100dvh;
 }
 
 .keyboard-aware-overlay {

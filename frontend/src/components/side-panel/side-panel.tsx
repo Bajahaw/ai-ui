@@ -2,12 +2,14 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { cn } from "@/lib/utils";
+import { syncKeyboardOverlay } from "@/hooks/useKeyboardInset";
 import { PanelDismissContext } from "./use-panel-dismiss";
 import { useSheetSwipeDismiss } from "./use-sheet-swipe";
 import "./side-panel.css";
@@ -60,6 +62,12 @@ export function SidePanel({
   const backdropRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const interceptorRef = useRef<(() => boolean) | null>(null);
+
+  // The sheet is sized from --vv-height; publish the live value on mount so it
+  // cannot pick up a stale one from an earlier keyboard transition.
+  useLayoutEffect(() => {
+    syncKeyboardOverlay();
+  }, []);
 
   const registerDismissInterceptor = useCallback(
     (interceptor: (() => boolean) | null) => {

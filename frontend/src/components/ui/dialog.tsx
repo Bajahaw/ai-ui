@@ -5,6 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { XIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { syncKeyboardOverlay } from "@/hooks/useKeyboardInset";
 
 function Dialog({
   ...props
@@ -54,6 +55,12 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
 }) {
+  // The dialog is positioned from --vv-height; publish the live value so it is
+  // never stale from a keyboard transition that happened before it mounted.
+  React.useLayoutEffect(() => {
+    syncKeyboardOverlay();
+  }, []);
+
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />

@@ -37,6 +37,7 @@ import {
 import { Welcome } from "@/components/ai-elements/welcome";
 
 import {
+  CHAT_TAIL_SPACE,
   Conversation,
   ConversationContent,
   ConversationScrollButton,
@@ -1510,12 +1511,11 @@ export const ChatInterface = ({
             })}
             {hasInteracted && (
               <div
+                data-chat-tail=""
                 style={{
-                  // 450px of tail space measured against the real scroll
-                  // viewport (set by Conversation). When the keyboard shrinks
-                  // it below 450px the spacer collapses, so the last message
-                  // stays at the bottom and moves with the composer.
-                  minHeight: "max(0px, calc(var(--chat-viewport, 100dvh) - 450px))",
+                  // Replaced with a px value by Conversation from the real
+                  // scroll viewport once it is measured.
+                  minHeight: `calc(100dvh - ${CHAT_TAIL_SPACE}px)`,
                 }}
               />
             )}

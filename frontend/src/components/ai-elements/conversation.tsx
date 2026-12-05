@@ -35,6 +35,13 @@ export type ConversationProps = ComponentProps<"div"> & {
   onScrollToBottom?: () => void;
 };
 
+/**
+ * Space kept below the last message, so a sent message lands near the top of
+ * the viewport. Shrinks to 0 when the scroll viewport is smaller than this
+ * (keyboard open), which keeps the newest message visible at the bottom.
+ */
+export const CHAT_TAIL_SPACE = 450;
+
 export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
   ({ className, onScrollToBottom, children, ...props }, ref) => {
     const [isAtBottom, setIsAtBottom] = useState(true);
@@ -84,15 +91,30 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
       const container = scrollContainerRef.current;
       if (!container) return;
 
-      let lastViewport = -1;
+      let tail: HTMLElement | null = null;
+      let lastTail = -1;
+
       const sync = () => {
         const viewport = container.clientHeight;
-        if (viewport !== lastViewport) {
-          lastViewport = viewport;
-          // The chat's bottom spacer is sized from the real scroll viewport,
-          // not the whole column, so the last message never ends up above it.
-          container.style.setProperty("--chat-viewport", `${viewport}px`);
+
+        // Size the tail spacer from the real scroll viewport, not the whole
+        // chat column: the spacer lives inside the scroller, so measuring it
+        // against the column would push the last message above the top.
+        //
+        // Written straight onto the spacer instead of via a custom property: a
+        // custom property here is inherited by every message row, and changing
+        // it restyles the entire list on each animation frame.
+        if (!tail || !tail.isConnected) {
+          tail = container.querySelector<HTMLElement>("[data-chat-tail]");
         }
+        if (tail) {
+          const height = Math.max(0, viewport - CHAT_TAIL_SPACE);
+          if (height !== lastTail) {
+            lastTail = height;
+            tail.style.minHeight = `${height}px`;
+          }
+        }
+
         if (atBottomRef.current) container.scrollTop = container.scrollHeight;
       };
 
@@ -106,7 +128,7 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
       if (content instanceof HTMLElement) observer.observe(content);
       return () => {
         observer.disconnect();
-        container.style.removeProperty("--chat-viewport");
+        tail?.style.removeProperty("min-height");
       };
     }, []);
 
