@@ -17,10 +17,16 @@
       content="AI chat, chat interface, open source AI UI, Golang, React, OpenAI compatible, LLM UI, T3 chat open source"
     />
     <meta name="robots" content="index,follow" />
+    <!--
+      resizes-visual keeps the layout viewport fixed while the keyboard opens,
+      so the app can size itself to the visual viewport and animate the shrink
+      (src/hooks/useKeyboardInset.ts) instead of the browser instantly
+      reflowing everything (resizes-content) or covering it.
+    -->
     <meta
       id="viewport-meta"
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-visual"
     />
     <script>
       // Interface scale. The UI is rem-based, so scaling the root font size

@@ -10,9 +10,8 @@
 }
 
 .side-panel-sheet {
-  /* vh fallback for browsers without dvh, then the dynamic mobile viewport. */
-  height: calc(100vh - max(16px, env(safe-area-inset-top)));
-  height: calc(100dvh - max(16px, env(safe-area-inset-top)));
+  /* The sheet fills its fixed container, which shrinks with the keyboard. */
+  height: calc(100% - max(16px, env(safe-area-inset-top)));
   padding-bottom: env(safe-area-inset-bottom);
 }
 

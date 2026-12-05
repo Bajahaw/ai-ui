@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useFileLibrary } from "@/hooks/useFileLibrary";
 import { useSettingsData } from "@/hooks/useSettingsData";
 import { useSettingsPanel } from "@/hooks/useSettingsPanel";
+import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { Attachment } from "@/lib/api/types";
 import { goToNewChat, seedHomeUnderCurrentEntry } from "@/lib/history";
 import { isLargeScreen } from "@/lib/viewport";
@@ -34,6 +35,10 @@ function AppContent() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     window.innerWidth < 768,
   );
+
+  // Shrinks the chat column above the mobile keyboard (--vv-height).
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+  useKeyboardInset(chatContainerRef);
 
   // Conversations with a send in flight; "" is a new chat not yet created.
   const sendingConversationsRef = useRef(new Set<string>());
@@ -355,7 +360,7 @@ function AppContent() {
 
   return (
     <div
-      className="flex fixed inset-0 overflow-hidden overscroll-none"
+      className="app-shell flex fixed inset-0 overflow-hidden overscroll-none"
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
     >
@@ -378,7 +383,10 @@ function AppContent() {
       />
 
       {/* Main Content */}
-      <div className="chat-container overflow-hidden relative">
+      <div
+        ref={chatContainerRef}
+        className="chat-container overflow-hidden relative"
+      >
         {/* Solid header below lg; floating overlay on lg+ */}
         <div className="flex justify-between items-center p-3 pb-2 shrink-0 sm:p-4 sm:pb-2 lg:absolute lg:top-0 lg:inset-x-0 lg:z-20 lg:pointer-events-none">
           <div className="flex items-center gap-3 lg:pointer-events-auto">

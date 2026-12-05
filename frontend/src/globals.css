@@ -524,3 +524,31 @@ code:not(pre code) {
     ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
     monospace;
 }
+
+/*
+ * On-screen keyboard.
+ *
+ * useKeyboardInset publishes the visual viewport height as --vv-height (per
+ * frame on the chat column; on <html> for panels/dialogs). Only the chat column
+ * shrinks: the app shell and sidebar stay full height because the keyboard
+ * covers their bottoms, and resizing the virtualized sidebar every frame is
+ * expensive. Unlayered on purpose so these beat Tailwind's `inset-0` utilities.
+ */
+.chat-container {
+  height: var(--vv-height, 100dvh);
+}
+
+.keyboard-aware-overlay {
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  height: var(--vv-height, 100dvh);
+}
+
+/* Keep modal content centred in the area above the keyboard. */
+[data-slot="dialog-content"] {
+  top: calc(var(--vv-top, 0px) + var(--vv-height, 100dvh) / 2);
+  max-height: calc(var(--vv-height, 100dvh) - 2rem);
+  overflow-y: auto;
+}
+
+/* The mobile sidebar stays full height; the keyboard covers its bottom. */

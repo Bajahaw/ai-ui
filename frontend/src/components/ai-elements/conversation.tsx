@@ -71,6 +71,45 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
       return () => container.removeEventListener("scroll", checkIfAtBottom);
     }, [checkIfAtBottom]);
 
+    // Keep the newest messages pinned while the viewport height animates
+    // (keyboard opening/closing). Otherwise the list keeps its old scroll
+    // offset and the bottom messages slide under the keyboard while the
+    // composer moves up.
+    const atBottomRef = useRef(isAtBottom);
+    useEffect(() => {
+      atBottomRef.current = isAtBottom;
+    }, [isAtBottom]);
+
+    useEffect(() => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+
+      let lastViewport = -1;
+      const sync = () => {
+        const viewport = container.clientHeight;
+        if (viewport !== lastViewport) {
+          lastViewport = viewport;
+          // The chat's bottom spacer is sized from the real scroll viewport,
+          // not the whole column, so the last message never ends up above it.
+          container.style.setProperty("--chat-viewport", `${viewport}px`);
+        }
+        if (atBottomRef.current) container.scrollTop = container.scrollHeight;
+      };
+
+      sync();
+
+      if (typeof ResizeObserver === "undefined") return;
+
+      const observer = new ResizeObserver(sync);
+      observer.observe(container);
+      const content = container.firstElementChild;
+      if (content instanceof HTMLElement) observer.observe(content);
+      return () => {
+        observer.disconnect();
+        container.style.removeProperty("--chat-viewport");
+      };
+    }, []);
+
     return (
       <ConversationContext.Provider value={{ isAtBottom, scrollToBottom }}>
         <div className={cn("relative flex-1 min-h-0", className)} {...props}>
@@ -84,7 +123,7 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
               }
             }}
             className="h-full overflow-y-auto bg-background"
-            style={{ scrollbarGutter: "stable" }}
+            style={{ scrollbarGutter: "stable", overflowAnchor: "none" }}
             role="log"
           >
             {children}
