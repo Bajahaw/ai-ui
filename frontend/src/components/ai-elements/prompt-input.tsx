@@ -55,6 +55,41 @@ export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
   onFilesPasted?: (files: File[]) => void;
 };
 
+/**
+ * Content height of a textarea, measured on a hidden out-of-flow clone.
+ *
+ * Measuring by setting the live element to `height: auto` changes the
+ * composer's height for one layout pass. That grows the conversation viewport,
+ * so the browser clamps the scroller's scrollTop; restoring and then animating
+ * the height makes the whole list jump by the clamped amount. The clone is
+ * position:fixed, so it has no effect on the chat layout.
+ */
+function measureContentHeight(el: HTMLTextAreaElement) {
+  const clone = el.cloneNode() as HTMLTextAreaElement;
+  clone.value = el.value;
+  clone.setAttribute("aria-hidden", "true");
+  clone.tabIndex = -1;
+  clone.removeAttribute("id");
+  clone.removeAttribute("name");
+  clone.removeAttribute("data-chat-composer");
+  const style = clone.style;
+  style.position = "fixed";
+  style.top = "0";
+  style.left = "-10000px";
+  style.visibility = "hidden";
+  style.pointerEvents = "none";
+  style.width = `${el.getBoundingClientRect().width}px`;
+  style.height = "auto";
+  style.minHeight = "0";
+  style.maxHeight = "none";
+  style.overflow = "hidden";
+  style.transition = "none";
+  document.body.appendChild(clone);
+  const height = clone.scrollHeight;
+  clone.remove();
+  return height;
+}
+
 export const PromptInputTextarea = forwardRef<
   PromptInputTextareaHandle,
   PromptInputTextareaProps
@@ -83,12 +118,12 @@ export const PromptInputTextarea = forwardRef<
       if (!el) return;
 
       const currentHeight = el.getBoundingClientRect().height;
-
-      el.style.transition = "none";
-      el.style.height = "auto";
-      const scrollH = el.scrollHeight;
+      const scrollH = measureContentHeight(el);
       const next = Math.min(Math.max(scrollH, minHeight), maxHeight);
 
+      // Snap to the current pixel height (cancelling any running transition),
+      // then re-enable the CSS transition and let it animate to the target.
+      el.style.transition = "none";
       el.style.height = `${currentHeight}px`;
 
       void el.offsetHeight;

@@ -528,11 +528,12 @@ code:not(pre code) {
 /*
  * On-screen keyboard.
  *
- * useKeyboardInset animates the chat column's height inline (px), so this is
- * only the pre-hydration fallback. --vv-height is no longer read here: it is an
- * inherited custom property published on <html> for panels/dialogs only, and
- * having the column depend on it forced the whole message list to restyle on
- * every animation frame.
+ * useKeyboardInset animates the chat column's height inline (px) and shifts the
+ * app shell by the visual viewport offset left by a browser keyboard reveal, so
+ * this is only the pre-hydration fallback. --vv-height is no longer read here:
+ * it is an inherited custom property published on <html> for panels and dialogs
+ * only, and having the column depend on it forced the whole message list to
+ * restyle on every animation frame.
  *
  * Only the chat column shrinks: the app shell and sidebar stay full height
  * because the keyboard covers their bottoms, and resizing the virtualized
@@ -543,8 +544,9 @@ code:not(pre code) {
   height: 100dvh;
 }
 
+/* The mobile sheet is a child of the shifted shell, so it starts at its top. */
 .keyboard-aware-overlay {
-  top: var(--vv-top, 0px);
+  top: 0;
   bottom: auto;
   height: var(--vv-height, 100dvh);
 }

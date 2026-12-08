@@ -940,7 +940,9 @@ export const ChatInterface = ({
       .map((line) => `> ${line}`)
       .join("\n");
     promptAreaRef.current?.insertText(`${quoted}\n\n`);
-    promptAreaRef.current?.focus();
+    // preventScroll: focusing the composer must not let the browser pan the
+    // visual viewport to reveal it; the keyboard inset handles that itself.
+    promptAreaRef.current?.focus({ preventScroll: true });
     setReplySelection(null);
     window.getSelection()?.removeAllRanges();
   }, [replySelection]);

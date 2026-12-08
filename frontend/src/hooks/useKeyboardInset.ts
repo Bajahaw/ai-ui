@@ -5,29 +5,6 @@ type KeyboardInsetOptions = {
   durationMs?: number;
 };
 
-const NON_TEXT_INPUT_TYPES = new Set([
-  "button",
-  "checkbox",
-  "color",
-  "file",
-  "hidden",
-  "image",
-  "radio",
-  "range",
-  "reset",
-  "submit",
-]);
-
-/** A field the on-screen keyboard would open for. */
-function isTextEntry(element: Element | null): element is HTMLElement {
-  if (!element) return false;
-  if (element instanceof HTMLTextAreaElement) return true;
-  if (element instanceof HTMLInputElement) {
-    return !NON_TEXT_INPUT_TYPES.has(element.type);
-  }
-  return element instanceof HTMLElement && element.isContentEditable;
-}
-
 const DEFAULT_DURATION = 210;
 
 // Keep in sync with `.virtual-keyboard` in globals.css: the chat column and the
@@ -69,9 +46,19 @@ function cubicBezier(
 const easeAt = (progress: number) =>
   cubicBezier(progress, EASE[0], EASE[1], EASE[2], EASE[3]);
 
-// TEMPORARY: stop the browser from scrolling/panning the visual viewport to
-// reveal a focused field, so the app's own shrink is the only thing moving.
-const PREVENT_FOCUS_SCROLL = true;
+/**
+ * The composer owns the animated keyboard inset. Focusing it before the
+ * browser's default tap handling keeps Chrome from panning the visual viewport
+ * to reveal it, which fights the inset and reads as a bounce on the first tap
+ * after a navigation. Other fields (dialogs, login, search) keep native focus
+ * handling — hijacking those broke typing.
+ */
+function isChatComposer(element: Element | null): element is HTMLElement {
+  return (
+    element instanceof HTMLElement &&
+    element.hasAttribute("data-chat-composer")
+  );
+}
 
 /** Anything whose CSS reads the root `--vv-height`. */
 function needsRootHeight() {
@@ -87,30 +74,46 @@ function needsRootHeight() {
 // that happened while nothing was listening.
 let insetHeight = 0;
 let publishedInset = -1;
+let publishedTop = -1;
 
 /**
- * Write the current viewport height onto <html> for an overlay that just
- * mounted. Call from a layout effect in anything whose CSS reads --vv-height.
+ * Write the current viewport height and offset onto <html> for an overlay that
+ * just mounted. Call from a layout effect in anything whose CSS reads them.
  */
 export function syncKeyboardOverlay() {
   const value = Math.round(insetHeight);
-  if (value <= 0 || value === publishedInset) return;
-  publishedInset = value;
-  document.documentElement.style.setProperty("--vv-height", `${value}px`);
+  if (value > 0 && value !== publishedInset) {
+    publishedInset = value;
+    document.documentElement.style.setProperty("--vv-height", `${value}px`);
+  }
+
+  const top = Math.round(window.visualViewport?.offsetTop ?? 0);
+  if (top !== publishedTop) {
+    publishedTop = top;
+    document.documentElement.style.setProperty("--vv-top", `${top}px`);
+  }
 }
 
 /**
- * Animates the chat column to the visible viewport height above the keyboard.
+ * Animates the chat column to the visible viewport height above the keyboard,
+ * and keeps the fixed app shell on the visual viewport's origin.
  *
  * Per-frame motion is written as an inline `height` on `surfaceRef`, never as an
  * inherited custom property. Changing one of those marks every descendant dirty,
  * so the whole message list restyles on every frame; a trace showed 24ms of
  * style recalc per 53ms frame from exactly that.
  *
+ * With `interactive-widget=resizes-visual` the layout viewport no longer moves,
+ * so the browser can pan the visual viewport to reveal a focused field, which
+ * leaves the composer stranded above a gap. A translate on the shell cancels
+ * that pan. Pinch zoom is not compensated: the browser scales the layout
+ * itself, and the column stays at the layout height while zoomed.
+ *
  * `--vv-height` is published on <html> only when the shrink settles and only
  * while a side panel or dialog is mounted. It is an inherited property, so each
  * write restyles the whole document; those overlays are not visible while the
- * chat animates and nothing else reads it.
+ * chat animates and nothing else reads it. `--vv-top` is published for dialogs
+ * only (they are portalled outside the translated shell).
  */
 export function useKeyboardInset(
   surfaceRef?: RefObject<HTMLElement | null>,
@@ -124,6 +127,16 @@ export function useKeyboardInset(
     const surface = surfaceRef?.current ?? root;
     // Writing a px height is only safe on a dedicated element.
     const usesInlineHeight = surface !== root;
+    // The fixed app shell is laid out from the layout viewport's origin, but
+    // when the browser pans the visual viewport to reveal a focused field the
+    // visible area starts further down/right. Shifting the shell keeps it
+    // aligned with what is actually on screen. Everything that reads
+    // --vv-height/--vv-top lives inside the shell except dialogs, which are
+    // portalled to <body>.
+    const shell =
+      surface === root
+        ? null
+        : ((surface.closest(".app-shell") as HTMLElement | null) ?? surface);
 
     const reduceMotion =
       typeof window.matchMedia === "function" &&
@@ -133,7 +146,18 @@ export function useKeyboardInset(
         window.matchMedia("(pointer: coarse)").matches) ||
       navigator.maxTouchPoints > 0;
 
-    let current = viewport.height;
+    // Pinch zoom is left to the browser: the whole layout is scaled and panned
+    // natively, so the column must stay at the full layout height or the
+    // un-scaled part below it shows as a gap. The visual viewport height is
+    // only ours to follow while the page is at 1x on a touch device (the
+    // on-screen keyboard). Desktop browsers resize the layout viewport for
+    // page zoom, and some do not refresh visualViewport metrics for it.
+    const isZoomed = () => Math.abs(viewport.scale - 1) > 0.01;
+    const layoutHeight = () => root.clientHeight || viewport.height;
+    const targetHeight = () =>
+      isZoomed() || !isTouch ? layoutHeight() : viewport.height;
+
+    let current = targetHeight();
     let target = current;
     // Value the current ease started from. On retargets this is adjusted so the
     // curve continues from `current` without restarting its velocity.
@@ -142,6 +166,8 @@ export function useKeyboardInset(
     // A tween is pending or running. `startedAt` stays 0 until the first frame.
     let animating = false;
     let paintedHeight = -1;
+    let paintedLeft = -1;
+    let paintedTop = -1;
     let frame = 0;
     let disposed = false;
     // Desktop window resizes should snap, not ease.
@@ -164,6 +190,36 @@ export function useKeyboardInset(
       if (value === publishedInset) return;
       publishedInset = value;
       root.style.setProperty("--vv-height", `${value}px`);
+    };
+
+    /** Move the fixed shell so its origin meets the visual viewport's. */
+    const paintViewportOffset = () => {
+      if (!shell) return;
+      // While zoomed the browser owns the geometry; translating here would pin
+      // the content to the visual viewport and cancel native panning.
+      const zoomed = isZoomed();
+      const left = zoomed ? 0 : viewport.offsetLeft;
+      const top = zoomed ? 0 : viewport.offsetTop;
+      if (left === paintedLeft && top === paintedTop) return;
+      paintedLeft = left;
+      paintedTop = top;
+      if (left === 0 && top === 0) {
+        shell.style.removeProperty("transform");
+      } else {
+        shell.style.setProperty("transform", `translate3d(${left}px, ${top}px, 0)`);
+      }
+    };
+
+    const publishRootTop = () => {
+      // Dialogs are portalled to <body>, outside the shifted shell, so they
+      // need the offset as a variable. The side panel lives inside the shell
+      // and must not read it (it would be shifted twice). --vv-top is inherited,
+      // so only write it while a dialog is mounted.
+      if (!document.querySelector("[data-slot='dialog-content']")) return;
+      const value = Math.round(viewport.offsetTop);
+      if (value === publishedTop) return;
+      publishedTop = value;
+      root.style.setProperty("--vv-top", `${value}px`);
     };
 
     /** Curve progress at `now`. 0 until the first frame, since the CSS
@@ -226,8 +282,13 @@ export function useKeyboardInset(
     const read = () => {
       if (disposed) return;
 
+      // The browser can pan/zoom the visual viewport at any time, whether or
+      // not the height is changing; keep the shell pinned to it first.
+      paintViewportOffset();
+      publishRootTop();
+
       animate = !reduceMotion && isTouch;
-      const next = viewport.height;
+      const next = targetHeight();
 
       if (!animate) {
         target = next;
@@ -245,34 +306,40 @@ export function useKeyboardInset(
 
     const handlePointerDown = (event: PointerEvent) => {
       const element = event.target as Element | null;
-      if (!isTextEntry(element)) return;
+      if (!isChatComposer(element)) return;
       if (document.activeElement === element) return;
-      // Focus ourselves before the browser handles the tap so it has no reason
-      // to scroll/pan the page to reveal the field.
+      // Focus inside the same gesture, without letting the browser scroll to the
+      // field. The keyboard still opens; the inset animates the shrink.
       event.preventDefault();
       element.focus({ preventScroll: true });
     };
 
     paintHeight();
+    paintViewportOffset();
     publishRootHeight();
+    publishRootTop();
     read();
     viewport.addEventListener("resize", read, { passive: true });
     viewport.addEventListener("scroll", read, { passive: true });
-    if (PREVENT_FOCUS_SCROLL) {
-      document.addEventListener("pointerdown", handlePointerDown, true);
-    }
+    // Page zoom and window resizes do not always fire a visualViewport resize
+    // (desktop browsers in particular), and the panel height is written in px.
+    window.addEventListener("resize", read);
+    document.addEventListener("pointerdown", handlePointerDown, true);
 
     return () => {
       disposed = true;
       if (frame) cancelAnimationFrame(frame);
       viewport.removeEventListener("resize", read);
       viewport.removeEventListener("scroll", read);
+      window.removeEventListener("resize", read);
       document.removeEventListener("pointerdown", handlePointerDown, true);
       if (usesInlineHeight) surface.style.removeProperty("height");
       else surface.style.removeProperty("--vv-height");
+      shell?.style.removeProperty("transform");
       if (surface !== root) root.style.removeProperty("--vv-height");
       root.style.removeProperty("--vv-top");
       publishedInset = -1;
+      publishedTop = -1;
     };
   }, [surfaceRef, durationMs]);
 }
