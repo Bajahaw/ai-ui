@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -28,10 +29,11 @@ type fakeOAuthEnv struct {
 	registrations atomic.Int32
 	refreshes     atomic.Int32
 
-	mu         sync.Mutex
-	challenges map[string]string // code -> code_challenge
-	validToken map[string]bool
-	lastSecret string
+	mu          sync.Mutex
+	challenges  map[string]string // code -> code_challenge
+	validToken  map[string]bool
+	lastSecret  string
+	tokenStatus int // when set, the token endpoint answers with this status
 }
 
 // startFakeOAuthEnv runs an authorization server and an MCP server that only
@@ -74,26 +76,30 @@ func startFakeOAuthEnv(t *testing.T) *fakeOAuthEnv {
 		} else {
 			env.lastSecret = r.Form.Get("client_secret")
 		}
+		if env.tokenStatus != 0 {
+			http.Error(w, `{"error":"temporarily_unavailable"}`, env.tokenStatus)
+			return
+		}
 		var access string
 		switch r.Form.Get("grant_type") {
 		case "authorization_code":
 			challenge, ok := env.challenges[r.Form.Get("code")]
 			sum := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
 			if !ok || base64.RawURLEncoding.EncodeToString(sum[:]) != challenge {
-				http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+				writeTestJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 				return
 			}
 			delete(env.challenges, r.Form.Get("code"))
 			access = "at-1"
 		case "refresh_token":
 			if r.Form.Get("refresh_token") != "rt-1" {
-				http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+				writeTestJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 				return
 			}
 			env.refreshes.Add(1)
 			access = "at-2"
 		default:
-			http.Error(w, `{"error":"unsupported_grant_type"}`, http.StatusBadRequest)
+			writeTestJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
 			return
 		}
 		env.validToken[access] = true
@@ -371,5 +377,207 @@ func TestMergeMCPOAuth(t *testing.T) {
 	got = mergeMCPOAuth(&MCPOAuthRequest{ClientID: "a"}, "https://other.example.com", existing)
 	if got.Session != nil {
 		t.Fatal("changing the endpoint should drop the session")
+	}
+}
+
+// storeOAuthSession saves a session as if a login had produced it.
+func storeOAuthSession(t *testing.T, id string, sess *MCPOAuthSession) {
+	t.Helper()
+	server, err := mcps.GetByID(id, "testuser")
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	server.OAuth.Session = sess
+	if err := mcps.UpdateOAuth(server); err != nil {
+		t.Fatalf("store session: %v", err)
+	}
+	mcpSessionManager.invalidate(id)
+}
+
+// saveOAuthTestServer saves an OAuth server and returns its ID.
+func saveOAuthTestServer(t *testing.T, env *fakeOAuthEnv) string {
+	t.Helper()
+	saved := saveServerReq(t, map[string]any{
+		"name": "OAuth MCP", "endpoint": env.mcpURL, "api_key": "", "headers": map[string]string{},
+		"auth_type": "oauth2", "oauth": map[string]string{},
+	})
+	return saved.ID
+}
+
+func TestMCPOAuth_GoogleAsksForOfflineAccess(t *testing.T) {
+	env := startFakeOAuthEnv(t)
+	setupOAuthTest(t)
+
+	server := &MCPServer{
+		ID: "google", Endpoint: env.mcpURL, AuthType: AuthTypeOAuth2,
+		OAuth: &MCPOAuth{
+			ClientID: "google-client",
+			AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
+			TokenURL: env.authURL + "/token",
+		},
+	}
+	authorize := func() *url.URL {
+		t.Helper()
+		authURL, _, err := buildMCPAuthRequest(context.Background(), server, "http://app.local/api/tools/mcp/oauth/callback")
+		if err != nil {
+			t.Fatalf("buildMCPAuthRequest: %v", err)
+		}
+		u, err := url.Parse(authURL)
+		if err != nil {
+			t.Fatalf("parse auth url: %v", err)
+		}
+		return u
+	}
+
+	first := authorize()
+	if got := first.Query().Get("access_type"); got != "offline" {
+		t.Fatalf("expected access_type=offline, got %q", got)
+	}
+	if first.Query().Has("prompt") {
+		t.Fatal("a first authorization must not force consent")
+	}
+
+	// Over an existing grant Google returns no refresh token without consent.
+	server.OAuth.Session = &MCPOAuthSession{Token: &oauth2.Token{AccessToken: "dead"}}
+	if got := authorize().Query().Get("prompt"); got != "consent" {
+		t.Fatalf("expected prompt=consent when reauthorizing, got %q", got)
+	}
+}
+
+func TestMCPOAuth_ExpiredWithoutRefreshTokenNeedsAuthorization(t *testing.T) {
+	env := startFakeOAuthEnv(t)
+	setupOAuthTest(t)
+
+	id := saveOAuthTestServer(t, env)
+	storeOAuthSession(t, id, &MCPOAuthSession{
+		ClientID:    "dyn-client",
+		TokenURL:    env.authURL + "/token",
+		AuthStyle:   oauth2.AuthStyleInParams,
+		ConnectedAt: time.Now().UTC(),
+		Token:       &oauth2.Token{AccessToken: "at-dead", Expiry: time.Now().Add(-time.Hour)},
+	})
+
+	server, _ := mcps.GetByID(id, "testuser")
+	_, err := mcpSessionManager.callTool(context.Background(), *server, &mcp.CallToolParams{
+		Name: "echo", Arguments: map[string]any{"text": "hi"},
+	})
+	if !errors.Is(err, errMCPNeedsAuth) {
+		t.Fatalf("expected errMCPNeedsAuth, got %v", err)
+	}
+	if n := env.refreshes.Load(); n != 0 {
+		t.Fatalf("a grant without a refresh token must not be refreshed, got %d attempts", n)
+	}
+	server, _ = mcps.GetByID(id, "testuser")
+	if server.OAuth.connected() || !server.OAuth.Session.NeedsAuth {
+		t.Fatalf("session should be marked as needing authorization: %+v", server.OAuth.Session)
+	}
+}
+
+func TestMCPOAuth_RefusedRefreshNeedsAuthorization(t *testing.T) {
+	env := startFakeOAuthEnv(t)
+	setupOAuthTest(t)
+
+	id := saveOAuthTestServer(t, env)
+	storeOAuthSession(t, id, &MCPOAuthSession{
+		ClientID:    "dyn-client",
+		TokenURL:    env.authURL + "/token",
+		AuthStyle:   oauth2.AuthStyleInParams,
+		ConnectedAt: time.Now().UTC(),
+		Token: &oauth2.Token{
+			AccessToken: "at-dead", RefreshToken: "rt-revoked", Expiry: time.Now().Add(-time.Hour),
+		},
+	})
+
+	server, _ := mcps.GetByID(id, "testuser")
+	_, err := mcpSessionManager.callTool(context.Background(), *server, &mcp.CallToolParams{
+		Name: "echo", Arguments: map[string]any{"text": "hi"},
+	})
+	if !errors.Is(err, errMCPNeedsAuth) {
+		t.Fatalf("expected errMCPNeedsAuth, got %v", err)
+	}
+	server, _ = mcps.GetByID(id, "testuser")
+	if server.OAuth.connected() || !server.OAuth.Session.NeedsAuth {
+		t.Fatalf("session should be marked as needing authorization: %+v", server.OAuth.Session)
+	}
+}
+
+func TestMCPOAuth_TransientRefreshFailureKeepsSession(t *testing.T) {
+	env := startFakeOAuthEnv(t)
+	setupOAuthTest(t)
+
+	id := saveOAuthTestServer(t, env)
+	storeOAuthSession(t, id, &MCPOAuthSession{
+		ClientID:    "dyn-client",
+		TokenURL:    env.authURL + "/token",
+		AuthStyle:   oauth2.AuthStyleInParams,
+		ConnectedAt: time.Now().UTC(),
+		Token: &oauth2.Token{
+			AccessToken: "at-1", RefreshToken: "rt-1", Expiry: time.Now().Add(-time.Hour),
+		},
+	})
+
+	env.mu.Lock()
+	env.tokenStatus = http.StatusServiceUnavailable
+	env.mu.Unlock()
+
+	server, _ := mcps.GetByID(id, "testuser")
+	if _, err := mcpSessionManager.callTool(context.Background(), *server, &mcp.CallToolParams{
+		Name: "echo", Arguments: map[string]any{"text": "hi"},
+	}); err == nil || errors.Is(err, errMCPNeedsAuth) {
+		t.Fatalf("a token endpoint outage must not sign the user out, got %v", err)
+	}
+	server, _ = mcps.GetByID(id, "testuser")
+	if !server.OAuth.connected() {
+		t.Fatalf("session should survive a transient failure: %+v", server.OAuth.Session)
+	}
+
+	// The next attempt works once the token endpoint recovers.
+	env.mu.Lock()
+	env.tokenStatus = 0
+	env.mu.Unlock()
+	server, _ = mcps.GetByID(id, "testuser")
+	res, err := mcpSessionManager.callTool(context.Background(), *server, &mcp.CallToolParams{
+		Name: "echo", Arguments: map[string]any{"text": "hi"},
+	})
+	if err != nil {
+		t.Fatalf("callTool after recovery: %v", err)
+	}
+	if txt, _ := res.Content[0].(*mcp.TextContent); txt == nil || txt.Text != "hi" {
+		t.Fatalf("unexpected result %#v", res.Content)
+	}
+}
+
+func TestMCPOAuth_RefreshesATokenTheServerRefuses(t *testing.T) {
+	env := startFakeOAuthEnv(t)
+	setupOAuthTest(t)
+
+	id := saveOAuthTestServer(t, env)
+	// Still inside its lifetime, so only the 401 can tell it is stale.
+	storeOAuthSession(t, id, &MCPOAuthSession{
+		ClientID:    "dyn-client",
+		TokenURL:    env.authURL + "/token",
+		AuthStyle:   oauth2.AuthStyleInParams,
+		ConnectedAt: time.Now().UTC(),
+		Token: &oauth2.Token{
+			AccessToken: "at-revoked", RefreshToken: "rt-1", Expiry: time.Now().Add(time.Hour),
+		},
+	})
+
+	server, _ := mcps.GetByID(id, "testuser")
+	res, err := mcpSessionManager.callTool(context.Background(), *server, &mcp.CallToolParams{
+		Name: "echo", Arguments: map[string]any{"text": "hi"},
+	})
+	if err != nil {
+		t.Fatalf("callTool: %v", err)
+	}
+	if txt, _ := res.Content[0].(*mcp.TextContent); txt == nil || txt.Text != "hi" {
+		t.Fatalf("unexpected result %#v", res.Content)
+	}
+	if n := env.refreshes.Load(); n != 1 {
+		t.Fatalf("expected one refresh after the 401, got %d", n)
+	}
+	server, _ = mcps.GetByID(id, "testuser")
+	if got := server.OAuth.Session.Token.AccessToken; got != "at-2" {
+		t.Fatalf("renewed token not persisted, got %q", got)
 	}
 }

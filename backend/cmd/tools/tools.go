@@ -184,6 +184,9 @@ func executeTool(ctx context.Context, toolCall providers.ToolCall, user, convID 
 		if ctx.Err() != nil {
 			return toolError(codeCancelled, "tool %q was cancelled.", tool.Name)
 		}
+		if errors.Is(err, errMCPNeedsAuth) {
+			return toolError(codeTransport, "tool %q failed: the authorization for MCP server %q expired. Reconnect that server in settings.", tool.Name, server.Name)
+		}
 		return toolError(codeTransport, "tool %q failed: %s", tool.Name, providers.ErrorText(err))
 	}
 

@@ -59,6 +59,7 @@ type MCPServerRepository interface {
 	Update(server *MCPServer) error
 	UpdateOAuth(server *MCPServer) error
 	UpdateOAuthToken(id, user string, connectedAt time.Time, token *oauth2.Token) error
+	UpdateOAuthNeedsAuth(id, user string, connectedAt time.Time) error
 	UpdateServerInfo(id, user string, info MCPServerInfo) error
 	UpdateSyncState(id, user string, pending bool, checkedAt int64) error
 	DeleteByID(id string, user string) error
@@ -197,6 +198,20 @@ func (repo *MCPRepositoryImpl) UpdateOAuthToken(id, user string, connectedAt tim
 		return nil
 	}
 	server.OAuth.Session.Token = token
+	return repo.UpdateOAuth(server)
+}
+
+// UpdateOAuthNeedsAuth marks the session as unusable until the user authorizes
+// again, unless a new authorization has replaced it since.
+func (repo *MCPRepositoryImpl) UpdateOAuthNeedsAuth(id, user string, connectedAt time.Time) error {
+	server, err := repo.GetByID(id, user)
+	if err != nil {
+		return err
+	}
+	if server.OAuth == nil || server.OAuth.Session == nil || !server.OAuth.Session.ConnectedAt.Equal(connectedAt) {
+		return nil
+	}
+	server.OAuth.Session.NeedsAuth = true
 	return repo.UpdateOAuth(server)
 }
 

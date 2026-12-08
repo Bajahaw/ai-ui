@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"golang.org/x/oauth2"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -154,7 +153,7 @@ func (m *MCPSessionManager) connect(ctx context.Context, server MCPServer) (*mcp
 		if err != nil {
 			return nil, err
 		}
-		httpClient.Transport = &oauth2.Transport{Source: ts, Base: httpClient.Transport}
+		httpClient.Transport = &oauthRoundTripper{source: ts, base: httpClient.Transport}
 	}
 
 	return m.client.Connect(connectCtx, &mcp.StreamableClientTransport{

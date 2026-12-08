@@ -54,11 +54,15 @@ type MCPOAuthSession struct {
 	AuthStyle    oauth2.AuthStyle `json:"auth_style"`
 	Scopes       []string         `json:"scopes,omitempty"`
 	Token        *oauth2.Token    `json:"token"`
-	ConnectedAt  time.Time        `json:"connected_at"`
+	// NeedsAuth marks a grant that can no longer be renewed: the token endpoint
+	// refused it, or it expired without a refresh token. The token is kept so a
+	// retry has something to compare against, but it is never sent again.
+	NeedsAuth   bool      `json:"needs_auth,omitempty"`
+	ConnectedAt time.Time `json:"connected_at"`
 }
 
 func (o *MCPOAuth) connected() bool {
-	return o != nil && o.Session != nil && o.Session.Token != nil
+	return o != nil && o.Session != nil && o.Session.Token != nil && !o.Session.NeedsAuth
 }
 
 func (s *MCPOAuthSession) config() *oauth2.Config {
@@ -132,44 +136,183 @@ func mergeMCPOAuth(req *MCPOAuthRequest, endpoint string, existing *MCPServer) *
 	return o
 }
 
-// oauthTokenSource returns a refreshing token source that writes rotated tokens back to the database.
-func oauthTokenSource(server MCPServer) (oauth2.TokenSource, error) {
+// errMCPNeedsAuth means the stored grant can be used for nothing more: the user
+// has to authorize the server again.
+var errMCPNeedsAuth = errors.New("MCP server authorization expired; reconnect it in settings")
+
+// oauthTokenSource returns a token source for the stored grant. It fails with
+// errMCPNeedsAuth rather than a transport error once the grant is unusable, so
+// callers can point the user at reconnecting the server.
+func oauthTokenSource(server MCPServer) (*mcpTokenSource, error) {
+	if server.OAuth != nil && server.OAuth.Session != nil && server.OAuth.Session.NeedsAuth {
+		return nil, errMCPNeedsAuth
+	}
 	if !server.OAuth.connected() {
 		return nil, errors.New("MCP server is not authorized yet; connect it with OAuth first")
 	}
 	sess := server.OAuth.Session
+	return &mcpTokenSource{server: server, sess: sess, token: sess.Token}, nil
+}
+
+// mcpTokenSource hands out the stored access token and renews it when it is
+// due. A grant that cannot be renewed is recorded in the database and reported
+// as errMCPNeedsAuth from then on.
+type mcpTokenSource struct {
+	mu     sync.Mutex
+	server MCPServer
+	sess   *MCPOAuthSession
+	token  *oauth2.Token
+	lost   bool
+}
+
+func (s *mcpTokenSource) Token() (*oauth2.Token, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lost {
+		return nil, errMCPNeedsAuth
+	}
+	if s.token != nil && s.token.Valid() {
+		return s.token, nil
+	}
+	return s.refreshLocked()
+}
+
+// renew exchanges the refresh token even when the stored token has not expired
+// yet: the server refused it, so it is stale whatever its expiry says.
+func (s *mcpTokenSource) renew(rejected *oauth2.Token) (*oauth2.Token, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lost {
+		return nil, errMCPNeedsAuth
+	}
+	// Another connection may have renewed it already; the stored row is the
+	// shared truth.
+	if current := s.storedToken(); current != nil {
+		s.token = current
+		if current.AccessToken != rejected.AccessToken && current.Valid() {
+			return current, nil
+		}
+	}
+	return s.refreshLocked()
+}
+
+// storedToken returns the token the database holds for this session, or nil
+// when the session was replaced or the read failed.
+func (s *mcpTokenSource) storedToken() *oauth2.Token {
+	server, err := mcps.GetByID(s.server.ID, s.server.User)
+	if err != nil || server.OAuth == nil || server.OAuth.Session == nil || server.OAuth.Session.Token == nil {
+		return nil
+	}
+	if !server.OAuth.Session.ConnectedAt.Equal(s.sess.ConnectedAt) {
+		return nil
+	}
+	return server.OAuth.Session.Token
+}
+
+func (s *mcpTokenSource) refreshLocked() (*oauth2.Token, error) {
+	if s.token == nil || s.token.RefreshToken == "" {
+		// Nothing to renew with: only a new authorization can help.
+		s.loseAuthorization()
+		return nil, errMCPNeedsAuth
+	}
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, mcpOAuthHTTPClient)
-	return &persistingTokenSource{
-		base: sess.config().TokenSource(ctx, sess.Token),
-		last: sess.Token.AccessToken,
-		save: func(tok *oauth2.Token) {
-			if err := mcps.UpdateOAuthToken(server.ID, server.User, sess.ConnectedAt, tok); err != nil {
-				log.Warn("Failed to persist refreshed MCP OAuth token", "server", server.ID, "err", err)
-			}
-		},
-	}, nil
+	// A token already past its expiry makes the source refresh regardless of how
+	// long the server issued it for.
+	due := &oauth2.Token{RefreshToken: s.token.RefreshToken, Expiry: time.Now().Add(-time.Minute)}
+	refreshed, err := s.sess.config().TokenSource(ctx, due).Token()
+	if err != nil {
+		if authorizationLost(err) {
+			s.loseAuthorization()
+			return nil, errMCPNeedsAuth
+		}
+		return nil, err
+	}
+	// Rotating servers may omit the refresh token; the old one stays valid.
+	if refreshed.RefreshToken == "" {
+		refreshed.RefreshToken = s.token.RefreshToken
+	}
+	s.token = refreshed
+	if err := mcps.UpdateOAuthToken(s.server.ID, s.server.User, s.sess.ConnectedAt, refreshed); err != nil {
+		log.Warn("Failed to persist refreshed MCP OAuth token", "server", s.server.ID, "err", err)
+	}
+	return refreshed, nil
 }
 
-type persistingTokenSource struct {
-	mu   sync.Mutex
-	base oauth2.TokenSource
-	last string
-	save func(*oauth2.Token)
+// loseAuthorization records that the grant is dead, so the server reads as not
+// connected and its settings offer a new authorization.
+func (s *mcpTokenSource) loseAuthorization() {
+	s.lost = true
+	if err := mcps.UpdateOAuthNeedsAuth(s.server.ID, s.server.User, s.sess.ConnectedAt); err != nil {
+		log.Warn("Failed to mark MCP OAuth session as needing authorization", "server", s.server.ID, "err", err)
+	}
 }
 
-func (s *persistingTokenSource) Token() (*oauth2.Token, error) {
-	tok, err := s.base.Token()
+// authorizationLost reports whether a failed refresh is final: the token
+// endpoint rejected the grant itself, not the request.
+func authorizationLost(err error) bool {
+	var retrieveErr *oauth2.RetrieveError
+	if !errors.As(err, &retrieveErr) {
+		return false
+	}
+	switch retrieveErr.ErrorCode {
+	case "invalid_grant", "invalid_client", "unauthorized_client":
+		return true
+	}
+	return false
+}
+
+// oauthRoundTripper attaches the access token and, when the server refuses it
+// with a 401, renews the token once and replays the request. oauth2.Transport
+// renews only once the expiry has passed, so a token revoked before then would
+// otherwise keep failing until it aged out.
+type oauthRoundTripper struct {
+	source *mcpTokenSource
+	base   http.RoundTripper
+}
+
+func (rt *oauthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	token, err := rt.source.Token()
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	changed := tok.AccessToken != s.last
-	s.last = tok.AccessToken
-	s.mu.Unlock()
-	if changed {
-		s.save(tok)
+	resp, err := rt.send(req, token)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		return resp, err
 	}
-	return tok, nil
+	replay, ok := replayable(req)
+	if !ok {
+		return resp, nil
+	}
+	_ = resp.Body.Close()
+	fresh, err := rt.source.renew(token)
+	if err != nil {
+		return nil, err
+	}
+	return rt.send(replay, fresh)
+}
+
+func (rt *oauthRoundTripper) send(req *http.Request, token *oauth2.Token) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Header.Set("Authorization", token.Type()+" "+token.AccessToken)
+	return rt.base.RoundTrip(clone)
+}
+
+// replayable returns a copy of req whose body can be sent again, when the body
+// can be rewound.
+func replayable(req *http.Request) (*http.Request, bool) {
+	clone := req.Clone(req.Context())
+	if req.Body == nil || req.Body == http.NoBody {
+		return clone, true
+	}
+	if req.GetBody == nil {
+		return nil, false
+	}
+	body, err := req.GetBody()
+	if err != nil {
+		return nil, false
+	}
+	clone.Body = body
+	return clone, true
 }
 
 // --- Authorization flow ---
@@ -378,6 +521,14 @@ func buildMCPAuthRequest(ctx context.Context, server *MCPServer, redirectURL str
 	if disc.resource != "" {
 		opts = append(opts, oauth2.SetAuthURLParam("resource", disc.resource))
 	}
+	if googleAuthorization(asm.AuthorizationEndpoint) {
+		// Google issues a refresh token only when the request asks for offline
+		// access, and only over an existing grant when consent is prompted again.
+		opts = append(opts, oauth2.SetAuthURLParam("access_type", "offline"))
+		if o.Session != nil {
+			opts = append(opts, oauth2.SetAuthURLParam("prompt", "consent"))
+		}
+	}
 	return cfg.AuthCodeURL(state, opts...), &pendingMCPOAuth{
 		state:        state,
 		serverID:     server.ID,
@@ -388,6 +539,14 @@ func buildMCPAuthRequest(ctx context.Context, server *MCPServer, redirectURL str
 		issSupported: asm.AuthorizationResponseIssParameterSupported,
 		expires:      time.Now().Add(mcpOAuthPendingTTL),
 	}, nil
+}
+
+// googleAuthorization reports whether an authorization endpoint belongs to
+// Google, which asks for long-lived access with its own parameters instead of
+// the offline_access scope.
+func googleAuthorization(authURL string) bool {
+	u, err := url.Parse(authURL)
+	return err == nil && strings.EqualFold(u.Hostname(), "accounts.google.com")
 }
 
 func selectTokenAuthStyle(secret string, supported []string) oauth2.AuthStyle {
