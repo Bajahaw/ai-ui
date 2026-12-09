@@ -596,23 +596,52 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (webView != null) webView.onResume();
+        if (webView != null) {
+            webView.onResume();
+            // A WebView can come back from the background with no page loaded.
+            // Reload the instance so the user doesn't land on a blank screen.
+            if (baseUrl != null && !baseUrl.isEmpty() && webView.getUrl() == null) {
+                loadBase();
+            }
+        }
         if (root != null) root.requestApplyInsets();
         requestMaxRefresh();
     }
 
     @Override
     protected void onPause() {
-        if (webView != null) webView.onPause();
+        if (webView != null) {
+            webView.onPause();
+            flushCookies();
+        }
         super.onPause();
     }
 
     @Override
+    protected void onStop() {
+        flushCookies();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
+        flushCookies();
         if (webView != null) {
             webView.destroy();
             webView = null;
         }
         super.onDestroy();
+    }
+
+    /**
+     * WebView keeps cookies in memory and writes them to disk lazily. Without
+     * an explicit flush the auth cookie can be lost when Android kills the
+     * backgrounded process, which shows up as a surprise login next launch.
+     */
+    private void flushCookies() {
+        try {
+            CookieManager.getInstance().flush();
+        } catch (Exception ignored) {
+        }
     }
 }
