@@ -146,6 +146,34 @@ export function useKeyboardInset(
         window.matchMedia("(pointer: coarse)").matches) ||
       navigator.maxTouchPoints > 0;
 
+    // Where the keyboard height comes from. The animation below is shared; only
+    // the signal differs, and the source is exposed on <html> for debugging.
+    const virtualKeyboard = (navigator as any).virtualKeyboard;
+    const nativeBridge = (window as any).AndroidKeyboard;
+    const nativeAvailable =
+      isTouch &&
+      nativeBridge &&
+      typeof nativeBridge.available === "function" &&
+      nativeBridge.available();
+    const virtualAvailable =
+      isTouch &&
+      virtualKeyboard &&
+      window.isSecureContext &&
+      "overlaysContent" in virtualKeyboard;
+    const source: "native" | "virtualKeyboard" | "visualViewport" =
+      nativeAvailable
+        ? "native"
+        : virtualAvailable
+          ? "virtualKeyboard"
+          : "visualViewport";
+    const overlayMode = source !== "visualViewport";
+    root.dataset.keyboardSource = source;
+
+    // Keyboard height above the layout viewport, in CSS px. Only used by the
+    // overlay sources; the visualViewport fallback derives it from the viewport.
+    let keyboardInset = 0;
+    const cleanups: Array<() => void> = [];
+
     // Pinch zoom is left to the browser: the whole layout is scaled and panned
     // natively, so the column must stay at the full layout height or the
     // un-scaled part below it shows as a gap. The visual viewport height is
@@ -154,8 +182,13 @@ export function useKeyboardInset(
     // page zoom, and some do not refresh visualViewport metrics for it.
     const isZoomed = () => Math.abs(viewport.scale - 1) > 0.01;
     const layoutHeight = () => root.clientHeight || viewport.height;
-    const targetHeight = () =>
-      isZoomed() || !isTouch ? layoutHeight() : viewport.height;
+    let lastLayout = layoutHeight();
+    const targetHeight = () => {
+      // Overlay sources: the keyboard sits on top of a full-height layout, so
+      // the column is the layout height minus the inset. Nothing native moves.
+      if (overlayMode) return Math.max(0, lastLayout - keyboardInset);
+      return isZoomed() || !isTouch ? lastLayout : viewport.height;
+    };
 
     let current = targetHeight();
     let target = current;
@@ -194,7 +227,8 @@ export function useKeyboardInset(
 
     /** Move the fixed shell so its origin meets the visual viewport's. */
     const paintViewportOffset = () => {
-      if (!shell) return;
+      // Overlay mode keeps the layout still; there is no browser pan to cancel.
+      if (!shell || overlayMode) return;
       // While zoomed the browser owns the geometry; translating here would pin
       // the content to the visual viewport and cancel native panning.
       const zoomed = isZoomed();
@@ -287,6 +321,7 @@ export function useKeyboardInset(
       paintViewportOffset();
       publishRootTop();
 
+      lastLayout = layoutHeight();
       animate = !reduceMotion && isTouch;
       const next = targetHeight();
 
@@ -314,6 +349,44 @@ export function useKeyboardInset(
       element.focus({ preventScroll: true });
     };
 
+    // Attach the chosen source. The animation loop below is the same for all of
+    // them; these callbacks only feed `keyboardInset` and ask for a new frame.
+    if (source === "virtualKeyboard") {
+      try {
+        virtualKeyboard.overlaysContent = true;
+      } catch {
+        /* unsupported; the inset stays 0 */
+      }
+      const onGeometry = () => {
+        const height = virtualKeyboard.boundingRect?.height;
+        keyboardInset = typeof height === "number" ? Math.max(0, height) : 0;
+        read();
+      };
+      virtualKeyboard.addEventListener("geometrychange", onGeometry);
+      cleanups.push(() => {
+        virtualKeyboard.removeEventListener("geometrychange", onGeometry);
+        try {
+          virtualKeyboard.overlaysContent = false;
+        } catch {
+          /* ignore */
+        }
+      });
+      const initial = virtualKeyboard.boundingRect?.height;
+      keyboardInset = typeof initial === "number" ? Math.max(0, initial) : 0;
+    } else if (source === "native") {
+      (window as any).__aiuiKeyboardInset = (px: number) => {
+        keyboardInset = Number.isFinite(px) ? Math.max(0, px) : 0;
+        read();
+      };
+      cleanups.push(() => {
+        delete (window as any).__aiuiKeyboardInset;
+      });
+      if (typeof nativeBridge.currentInset === "function") {
+        const initial = Number(nativeBridge.currentInset());
+        keyboardInset = Number.isFinite(initial) ? Math.max(0, initial) : 0;
+      }
+    }
+
     paintHeight();
     paintViewportOffset();
     publishRootHeight();
@@ -329,6 +402,7 @@ export function useKeyboardInset(
     return () => {
       disposed = true;
       if (frame) cancelAnimationFrame(frame);
+      cleanups.forEach((fn) => fn());
       viewport.removeEventListener("resize", read);
       viewport.removeEventListener("scroll", read);
       window.removeEventListener("resize", read);
