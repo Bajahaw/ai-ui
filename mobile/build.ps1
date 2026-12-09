@@ -33,7 +33,10 @@ if (-not $buildToolsDir) { throw "No Android build-tools installed." }
 
 $platformDir = Get-ChildItem (Join-Path $sdk "platforms") -Directory |
     Where-Object { Test-Path (Join-Path $_.FullName "android.jar") } |
-    Sort-Object { [int]($_.Name -replace 'android-', '') } -Descending |
+    Sort-Object {
+        $match = [regex]::Match($_.Name, '^android-(\d+)')
+        if ($match.Success) { [int]$match.Groups[1].Value } else { 0 }
+    } -Descending |
     Select-Object -First 1
 if (-not $platformDir) { throw "No Android platform installed." }
 
