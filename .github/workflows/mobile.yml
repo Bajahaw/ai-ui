@@ -1,0 +1,50 @@
+name: Mobile APK
+
+on:
+  push:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install SDK packages
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build APK
+        shell: pwsh
+        env:
+          AIUI_KEYSTORE_BASE64: ${{ secrets.AIUI_KEYSTORE_BASE64 }}
+          AIUI_KEYSTORE_PASSWORD: ${{ secrets.AIUI_KEYSTORE_PASSWORD }}
+          AIUI_KEY_ALIAS: ${{ secrets.AIUI_KEY_ALIAS }}
+          AIUI_KEY_PASSWORD: ${{ secrets.AIUI_KEY_PASSWORD }}
+        run: ./mobile/build.ps1
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-ui-apk
+          path: mobile/ai-ui.apk
+          if-no-files-found: error
