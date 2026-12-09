@@ -3,6 +3,55 @@ function addFile(files: File[], file: File | null | undefined) {
   files.push(file);
 }
 
+function fileFromDataUrl(src: string, index: number): File | null {
+  if (!src || !src.startsWith("data:image/")) return null;
+  const comma = src.indexOf(",");
+  if (comma < 0) return null;
+
+  const header = src.slice(5, comma);
+  const payload = src.slice(comma + 1);
+  const mime = header.split(";")[0] || "image/png";
+  const isBase64 = /;base64/i.test(header);
+
+  try {
+    const bytes = isBase64
+      ? Uint8Array.from(atob(payload), (char) => char.charCodeAt(0))
+      : new TextEncoder().encode(decodeURIComponent(payload));
+    if (bytes.length === 0) return null;
+    const ext = mime.split("/")[1]?.split("+")[0] || "png";
+    return new File([bytes], `pasted-image-${index}.${ext}`, { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * WebView delivers a clipboard image as a base64 data URL inside text/html
+ * (rather than as a file item), so pull the images out of the markup.
+ */
+function filesFromHtml(html: string): File[] {
+  if (!html || !html.includes("data:image/")) return [];
+
+  const sources: string[] = [];
+  if (typeof DOMParser !== "undefined") {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.querySelectorAll("img").forEach((img) => {
+      const src = img.getAttribute("src");
+      if (src) sources.push(src);
+    });
+  } else {
+    const imgTag = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
+    let match: RegExpExecArray | null;
+    while ((match = imgTag.exec(html))) sources.push(match[1]);
+  }
+
+  const files: File[] = [];
+  for (const src of sources) {
+    addFile(files, fileFromDataUrl(src, files.length));
+  }
+  return files;
+}
+
 export function filesFromClipboard(
   data: DataTransfer | null | undefined,
 ): File[] {
@@ -27,7 +76,20 @@ export function filesFromClipboard(
       addFile(fromItems, item.getAsFile());
     }
   }
-  return fromItems;
+  if (fromItems.length > 0) return fromItems;
+
+  if (typeof data.getData === "function") {
+    const fromHtml = filesFromHtml(data.getData("text/html"));
+    if (fromHtml.length > 0) return fromHtml;
+
+    const plain = data.getData("text/plain");
+    if (plain && plain.startsWith("data:image/")) {
+      const file = fileFromDataUrl(plain.trim(), 0);
+      if (file) return [file];
+    }
+  }
+
+  return [];
 }
 
 export async function readClipboardImageFiles(): Promise<File[]> {

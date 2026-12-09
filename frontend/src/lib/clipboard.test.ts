@@ -20,9 +20,11 @@ function item(
 function clipboard(partial: {
   files?: File[] | null;
   items?: DataTransferItem[] | null;
+  data?: Record<string, string>;
 }): DataTransfer {
   const files = partial.files;
   const items = partial.items;
+  const data = partial.data ?? {};
   return {
     files: files
       ? Object.assign(files.slice(), {
@@ -30,6 +32,7 @@ function clipboard(partial: {
         })
       : null,
     items: items ? Object.assign(items.slice(), {}) : null,
+    getData: (type: string) => data[type] ?? "",
   } as unknown as DataTransfer;
 }
 
@@ -71,6 +74,22 @@ describe("filesFromClipboard", () => {
     expect(
       filesFromClipboard(clipboard({ items: [item("string", null)] })),
     ).toEqual([]);
+  });
+
+  it("extracts base64 images pasted as text/html", () => {
+    const html = '<img src="data:image/png;base64,aW1n">';
+    const files = filesFromClipboard(clipboard({ data: { "text/html": html } }));
+    expect(files).toHaveLength(1);
+    expect(files[0].type).toBe("image/png");
+    expect(files[0].size).toBe(3);
+  });
+
+  it("accepts a bare data-url in text/plain", () => {
+    const files = filesFromClipboard(
+      clipboard({ data: { "text/plain": "data:image/jpeg;base64,aW1n" } }),
+    );
+    expect(files).toHaveLength(1);
+    expect(files[0].type).toBe("image/jpeg");
   });
 });
 
