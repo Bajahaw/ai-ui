@@ -137,6 +137,31 @@ export const PromptInputTextarea = forwardRef<
       adjustHeight();
     }, [inputValue, adjustHeight]);
 
+    // Native side of the image-keyboard bridge: the APK reads the committed
+    // image and dispatches it here, because the IME cannot paste it into a
+    // WebView textarea directly.
+    useEffect(() => {
+      if (!onFilesPasted) return;
+      const onNativePaste = (event: Event) => {
+        const detail = (
+          event as CustomEvent<{ dataUrl?: string; name?: string; type?: string }>
+        ).detail;
+        if (!detail?.dataUrl) return;
+        void fetch(detail.dataUrl)
+          .then((response) => response.blob())
+          .then((blob) => {
+            const type = detail.type || blob.type || "image/png";
+            const ext = type.split("/")[1]?.split("+")[0] || "png";
+            onFilesPasted([
+              new File([blob], detail.name || `pasted-image.${ext}`, { type }),
+            ]);
+          })
+          .catch(() => {});
+      };
+      window.addEventListener("aiui:paste-image", onNativePaste);
+      return () => window.removeEventListener("aiui:paste-image", onNativePaste);
+    }, [onFilesPasted]);
+
     useImperativeHandle(
       ref,
       () => ({
