@@ -4,9 +4,6 @@
 
 Lightweight AI chat interface built with React and Golang.
 
-> [!WARNING]
-> This may not be the most secure app in the world!, please use locally or in your own secure environment!
-
 >[!NOTE]
 > If you find any security issues please report. See [SECURITY](SECURITY.md).
 
@@ -45,6 +42,7 @@ For persistent storage you need to bind `/app/data` to your file system
 ### Configuration
 
 - `ENCRYPTION_KEY` is required! If it is lost, stored API keys and tokens cannot be recovered.
+- Registration is disabled by default. Set `ALLOW_REGISTRATION=true` to create your first account, then turn it off.
 
 See [.env.example](.env.example) for all options.
 
