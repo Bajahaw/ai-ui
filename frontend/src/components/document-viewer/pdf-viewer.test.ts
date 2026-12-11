@@ -132,6 +132,21 @@ describe("PDF renderer lifecycle", () => {
     expect(container.querySelector("canvas")?.width).toBe(568);
   });
 
+  it("keeps the selection anchored with an end-of-content guard", async () => {
+    await render();
+    await act(async () => tasks[0].resolve(loadedPdf()));
+    const layer = container.querySelector(".pdf-text-layer")!;
+    expect(layer.querySelector(".endOfContent")).not.toBeNull();
+    await act(async () => {
+      layer.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    expect(layer.classList.contains("selecting")).toBe(true);
+    await act(async () => {
+      document.dispatchEvent(new Event("pointerup"));
+    });
+    expect(layer.classList.contains("selecting")).toBe(false);
+  });
+
   it("cancels old page renders during zoom and destroys the PDF on unmount", async () => {
     await render();
     await act(async () => tasks[0].resolve(loadedPdf()));

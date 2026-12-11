@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import type { DocumentPreview } from "@/lib/document-preview";
 import { createOfficeSurface, type OfficeSurface } from "./office-surface";
+import { guardOfficeSelection } from "./selection-guard";
 
 function loadError(error: unknown): string {
   const code = (error as { code?: string } | null)?.code;
@@ -46,7 +47,9 @@ export default function OfficeViewer({
     const mount = window.document.createElement("div");
     mount.className = "h-full w-full";
     hostRef.current!.replaceChildren(mount);
+    const stopGuarding = guardOfficeSelection(mount);
     const dispose = () => {
+      stopGuarding();
       if (surfaceRef.current === surface) surfaceRef.current = null;
       surface?.destroy();
       surface = undefined;
@@ -148,6 +151,7 @@ export default function OfficeViewer({
           role="region"
           aria-label={`${document.kind.toUpperCase()} preview`}
           aria-busy={status === "loading"}
+          data-quote-source=""
         />
         {status === "loading" && (
           <div

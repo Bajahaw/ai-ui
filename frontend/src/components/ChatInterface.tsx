@@ -9,6 +9,7 @@ import {
   forwardRef,
   useImperativeHandle,
 } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { useModels } from "@/hooks/useModels";
 import { useSettings } from "@/hooks/useSettings";
@@ -844,29 +845,33 @@ export const ChatInterface = ({
     [isComposerDisabled, hasPendingMessages],
   );
 
-  // Text selection → Reply button (show after mouseup or touchend)
+  // Text selection → Reply button (show after mouseup or touchend). Selections
+  // inside an open document preview qualify too, so the button is portalled
+  // and positioned in viewport coordinates.
   const showReplyForSelection = useCallback((placement: "above" | "below") => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !selection.toString().trim()) {
       return;
     }
 
-    const container = conversationRef.current;
-    if (!container) return;
     const anchorNode = selection.anchorNode;
-    if (!anchorNode || !container.contains(anchorNode)) return;
+    if (!anchorNode) return;
+    const inConversation =
+      conversationRef.current?.contains(anchorNode) ?? false;
+    const anchorElement =
+      anchorNode.nodeType === Node.ELEMENT_NODE
+        ? (anchorNode as Element)
+        : anchorNode.parentElement;
+    const inDocument = anchorElement?.closest("[data-quote-source]") != null;
+    if (!inConversation && !inDocument) return;
 
-    const range = selection.getRangeAt(0);
-    const rect = range.getBoundingClientRect();
-    const containerRect = container.getBoundingClientRect();
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
 
     replyPlacementRef.current = placement;
     setReplySelection({
       text: selection.toString().trim(),
-      x: rect.left + rect.width / 2 - containerRect.left,
-      y: placement === "above"
-        ? rect.top - containerRect.top
-        : rect.bottom - containerRect.top,
+      x: rect.left + rect.width / 2,
+      y: placement === "above" ? rect.top : rect.bottom,
       placement,
     });
   }, []);
@@ -916,17 +921,16 @@ export const ChatInterface = ({
   }, [replySelection, showReplyForSelection]);
 
   useEffect(() => {
-    const container = conversationRef.current;
-    if (!container) return;
-    container.addEventListener("mouseup", handleMouseUp);
-    container.addEventListener("touchend", handleTouchEnd);
-    container.addEventListener("scroll", handleConversationScroll);
+    document.addEventListener("mouseup", handleMouseUp);
+    document.addEventListener("touchend", handleTouchEnd);
+    // Capture phase so scrolling any panel, the preview included, hides it.
+    document.addEventListener("scroll", handleConversationScroll, true);
     document.addEventListener("mousedown", handleMouseDown);
     document.addEventListener("touchstart", handleTouchStart);
     return () => {
-      container.removeEventListener("mouseup", handleMouseUp);
-      container.removeEventListener("touchend", handleTouchEnd);
-      container.removeEventListener("scroll", handleConversationScroll);
+      document.removeEventListener("mouseup", handleMouseUp);
+      document.removeEventListener("touchend", handleTouchEnd);
+      document.removeEventListener("scroll", handleConversationScroll, true);
       document.removeEventListener("mousedown", handleMouseDown);
       document.removeEventListener("touchstart", handleTouchStart);
       if (scrollTimeoutRef.current) window.clearTimeout(scrollTimeoutRef.current);
@@ -1523,29 +1527,31 @@ export const ChatInterface = ({
             )}
           </ConversationContent>
         )}
-        {replySelection && !replyHidden && (
-          <button
-            type="button"
-            data-reply-btn
-            onMouseDown={(e) => {
-              e.preventDefault();
-              handleReply();
-            }}
-            className="absolute z-50 flex items-center gap-1.5 rounded-md border bg-input/60 px-2.5 py-1.5 text-sm font-medium shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input hover:bg-input backdrop-blur-sm animate-fade-in transition-colors !duration-100"
-            style={{
-              left: `${replySelection.x}px`,
-              top: replySelection.placement === "above"
-                ? `${replySelection.y - 8}px`
-                : `${replySelection.y + 8}px`,
-              transform: replySelection.placement === "above"
-                ? "translate(-50%, -100%)"
-                : "translate(-50%, 0)",
-            }}
-          >
-            <ReplyIcon className="size-3.5" />
-            Reply
-          </button>
-        )}
+        {replySelection &&
+          !replyHidden &&
+          createPortal(
+            <button
+              type="button"
+              data-reply-btn
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleReply();
+              }}
+              className="fixed z-50 flex items-center gap-1.5 rounded-md border bg-input/60 px-2.5 py-1.5 text-sm font-medium shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input hover:bg-input backdrop-blur-sm animate-fade-in transition-colors !duration-100"
+              style={{
+                left: `${replySelection.x}px`,
+                top: `${replySelection.y}px`,
+                transform:
+                  replySelection.placement === "above"
+                    ? "translate(-50%, calc(-100% - 8px))"
+                    : "translate(-50%, 8px)",
+              }}
+            >
+              <ReplyIcon className="size-3.5" />
+              Reply
+            </button>,
+            document.body,
+          )}
         <ConversationScrollButton />
       </Conversation>
 

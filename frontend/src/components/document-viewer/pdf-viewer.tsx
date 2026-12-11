@@ -65,6 +65,47 @@ function PdfPage({
     canvasHost.replaceChildren(canvas);
     textHost.replaceChildren(textContainer);
 
+    // pdf.js's TextLayerBuilder adds this guard around the bare TextLayer. It
+    // keeps Chromium from re-anchoring the range on every mousemove, which is
+    // what makes the selection highlight blink or jump while dragging.
+    const endOfContent = window.document.createElement("div");
+    endOfContent.className = "endOfContent";
+    textContainer.append(endOfContent);
+    const setSelecting = (active: boolean) =>
+      textContainer.classList.toggle("selecting", active);
+    // Mirror pdf.js: a collapsed range still counts while the pointer is down,
+    // otherwise the guard would drop on the click that starts the drag.
+    let pointerDown = false;
+    const onMouseDown = () => {
+      pointerDown = true;
+      setSelecting(true);
+    };
+    const onPointerUp = () => {
+      pointerDown = false;
+      setSelecting(false);
+    };
+    const onSelectionChange = () => {
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0) {
+        setSelecting(false);
+        return;
+      }
+      let active = false;
+      for (let index = 0; index < selection.rangeCount; index += 1) {
+        const range = selection.getRangeAt(index);
+        if (range.collapsed && !pointerDown) continue;
+        if (range.intersectsNode(textContainer)) {
+          active = true;
+          break;
+        }
+      }
+      setSelecting(active);
+    };
+    textContainer.addEventListener("mousedown", onMouseDown);
+    window.document.addEventListener("selectionchange", onSelectionChange);
+    window.document.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("blur", onPointerUp);
+
     void (async () => {
       try {
         page = await pdf.getPage(pageNumber);
@@ -108,6 +149,10 @@ function PdfPage({
       cancelled = true;
       renderTask?.cancel();
       textLayer?.cancel();
+      textContainer.removeEventListener("mousedown", onMouseDown);
+      window.document.removeEventListener("selectionchange", onSelectionChange);
+      window.document.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("blur", onPointerUp);
       canvas.remove();
       textContainer.remove();
       // Release large backing stores as pages leave the viewport.
@@ -209,6 +254,7 @@ function LoadedPdf({ pdf }: { pdf: PDFDocumentProxy }) {
         className="pdf-document-scroll min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/60"
         tabIndex={0}
         aria-label="PDF pages"
+        data-quote-source=""
       >
         <div className="flex min-w-full w-max flex-col items-center gap-4 p-4">
           {availableWidth > 0 &&

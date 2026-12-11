@@ -15,6 +15,7 @@
 .pdf-text-layer {
   position: absolute;
   inset: 0;
+  z-index: 0;
   overflow: clip;
   line-height: 1;
   text-align: initial;
@@ -23,6 +24,7 @@
   text-size-adjust: none;
   -webkit-text-size-adjust: none;
   forced-color-adjust: none;
+  caret-color: CanvasText;
   transform-origin: 0 0;
   --min-font-size: 1;
   --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
@@ -31,12 +33,70 @@
 
 .pdf-text-layer :is(span, br) {
   position: absolute;
+  z-index: 1;
   color: transparent;
   white-space: pre;
   cursor: text;
   transform-origin: 0 0;
   user-select: text;
   -webkit-user-select: text;
+}
+
+/*
+ * The end-of-content guard from pdf.js's TextLayerBuilder. It sits below the
+ * page until a drag starts, then covers it, so Chromium keeps the selection
+ * anchored to the text instead of re-resolving it on every mousemove (the
+ * highlight blinking/jumping while you drag). The bare TextLayer does not
+ * create it; pdf-viewer.tsx does.
+ */
+.pdf-text-layer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pdf-text-layer.selecting .endOfContent {
+  top: 0;
+}
+
+/*
+ * The same end-of-content guard for the Office renderers, which draw text into
+ * a canvas with a transparent selection overlay. selection-guard.ts installs
+ * one per page; it sits at the page's bottom edge until a drag starts.
+ */
+.selection-end {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 1;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.selection-end.selecting {
+  top: 0;
+}
+
+/* Text runs stay above the guard, so selection still starts on the glyphs. */
+.office-document-surface [data-ooxml-selection-run] {
+  z-index: 2;
+}
+
+/* pdf.js paints these as transparent so a line break cannot glow on select. */
+.pdf-text-layer br::selection {
+  background: transparent;
+}
+
+/* Image placeholders are not selectable text. */
+.pdf-text-layer span[role="img"] {
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .pdf-text-layer > :not(.markedContent),

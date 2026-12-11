@@ -125,7 +125,10 @@ export function TextViewer({ document }: { document: DocumentPreview }) {  const
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
-      <pre className="min-h-0 flex-1 overflow-auto overscroll-contain whitespace-pre-wrap break-words p-4 font-mono text-xs leading-relaxed">
+      <pre
+        className="min-h-0 flex-1 overflow-auto overscroll-contain whitespace-pre-wrap break-words p-4 font-mono text-xs leading-relaxed"
+        data-quote-source=""
+      >
         {state.text}
       </pre>
     </>
