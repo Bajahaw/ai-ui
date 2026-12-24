@@ -92,7 +92,9 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
       if (!container) return;
 
       let tail: HTMLElement | null = null;
-      let lastTail = -1;
+      let lastTail: HTMLElement | null = null;
+      let lastTailHeight = -1;
+      let content: HTMLElement | null = null;
 
       const sync = () => {
         const viewport = container.clientHeight;
@@ -109,8 +111,12 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
         }
         if (tail) {
           const height = Math.max(0, viewport - CHAT_TAIL_SPACE);
-          if (height !== lastTail) {
-            lastTail = height;
+          // A remounted spacer starts from the CSS fallback (100dvh - 450px),
+          // which is too tall above the keyboard. Write it even when the
+          // computed height matches the previous spacer's.
+          if (tail !== lastTail || height !== lastTailHeight) {
+            lastTail = tail;
+            lastTailHeight = height;
             tail.style.minHeight = `${height}px`;
           }
         }
@@ -118,16 +124,38 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
         if (atBottomRef.current) container.scrollTop = container.scrollHeight;
       };
 
+      let observer: ResizeObserver | undefined;
+      if (typeof ResizeObserver !== "undefined") {
+        observer = new ResizeObserver(sync);
+        observer.observe(container);
+      }
+
+      const observeContent = () => {
+        if (!observer) return;
+        const next = container.firstElementChild;
+        const nextContent = next instanceof HTMLElement ? next : null;
+        if (nextContent === content) return;
+        if (content) observer.unobserve(content);
+        content = nextContent;
+        if (content) observer.observe(content);
+      };
+
+      observeContent();
       sync();
 
-      if (typeof ResizeObserver === "undefined") return;
+      // The first child switches between the welcome view and the message list,
+      // and can be swapped when a conversation loads. Without re-observing the
+      // current child, message growth and a freshly mounted tail spacer go
+      // unnoticed and keep the stale dvh-based fallback height.
+      const childObserver = new MutationObserver(() => {
+        observeContent();
+        sync();
+      });
+      childObserver.observe(container, { childList: true });
 
-      const observer = new ResizeObserver(sync);
-      observer.observe(container);
-      const content = container.firstElementChild;
-      if (content instanceof HTMLElement) observer.observe(content);
       return () => {
-        observer.disconnect();
+        observer?.disconnect();
+        childObserver.disconnect();
         tail?.style.removeProperty("min-height");
       };
     }, []);
