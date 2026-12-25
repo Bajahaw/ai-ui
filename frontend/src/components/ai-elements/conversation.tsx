@@ -46,6 +46,7 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
   ({ className, onScrollToBottom, children, ...props }, ref) => {
     const [isAtBottom, setIsAtBottom] = useState(true);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const atBottomRef = useRef(isAtBottom);
 
     const checkIfAtBottom = useCallback(() => {
       const container = scrollContainerRef.current;
@@ -55,6 +56,10 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
       const bottom =
         container.scrollHeight - container.scrollTop - container.clientHeight <=
         threshold;
+      // Keep the ref in step with the scroll event itself. Waiting for the
+      // commit effect leaves a window where a resize/mutation can still pin the
+      // view back to the bottom after the user starts scrolling up.
+      atBottomRef.current = bottom;
       setIsAtBottom(bottom);
     }, []);
 
@@ -82,11 +87,6 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
     // (keyboard opening/closing). Otherwise the list keeps its old scroll
     // offset and the bottom messages slide under the keyboard while the
     // composer moves up.
-    const atBottomRef = useRef(isAtBottom);
-    useEffect(() => {
-      atBottomRef.current = isAtBottom;
-    }, [isAtBottom]);
-
     useEffect(() => {
       const container = scrollContainerRef.current;
       if (!container) return;
@@ -96,7 +96,7 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
       let lastTailHeight = -1;
       let content: HTMLElement | null = null;
 
-      const sync = () => {
+      const syncTail = () => {
         const viewport = container.clientHeight;
 
         // Size the tail spacer from the real scroll viewport, not the whole
@@ -120,7 +120,10 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
             tail.style.minHeight = `${height}px`;
           }
         }
+      };
 
+      const sync = () => {
+        syncTail();
         if (atBottomRef.current) container.scrollTop = container.scrollHeight;
       };
 
@@ -148,8 +151,16 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
       // current child, message growth and a freshly mounted tail spacer go
       // unnoticed and keep the stale dvh-based fallback height.
       const childObserver = new MutationObserver(() => {
+        const previousContent = content;
         observeContent();
-        sync();
+        // Sibling changes (the scroll button mounting/unmounting) must not pin
+        // the view back to the bottom; only resize the spacer. A content swap
+        // can still jump to the bottom when we were already there.
+        if (content !== previousContent) {
+          sync();
+        } else {
+          syncTail();
+        }
       });
       childObserver.observe(container, { childList: true });
 

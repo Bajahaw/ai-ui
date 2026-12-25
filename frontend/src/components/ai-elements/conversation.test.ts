@@ -123,4 +123,33 @@ describe("Conversation tail spacer", () => {
       container.querySelector<HTMLElement>("[data-chat-tail]")!.style.minHeight,
     ).toBe("0px");
   });
+
+  it("does not pin the view back to the bottom when a sibling mounts", async () => {
+    await render(
+      createElement(
+        "div",
+        null,
+        createElement("span", null, "Hello"),
+        createElement("div", {
+          "data-chat-tail": "",
+          style: { minHeight: "350px" },
+        }),
+      ),
+    );
+    sizeScroller(400);
+    const scroller = container.querySelector<HTMLElement>('[role="log"]')!;
+    scroller.scrollTop = 0;
+
+    await act(async () => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+
+    await act(async () => {
+      // Mimics ConversationScrollButton mounting as the user scrolls up.
+      scroller.append(document.createElement("button"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(scroller.scrollTop).toBe(0);
+  });
 });
