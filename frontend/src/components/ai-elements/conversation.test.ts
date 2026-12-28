@@ -55,16 +55,25 @@ async function render(children: ReactNode) {
   });
 }
 
-function sizeScroller(clientHeight: number) {
-  const scroller = container.querySelector<HTMLElement>('[role="log"]')!;
+function sizeScroller(
+  clientHeight: number,
+  scrollHeight = 1000,
+  scroller = container.querySelector<HTMLElement>('[role="log"]')!,
+) {
   Object.defineProperty(scroller, "clientHeight", {
     configurable: true,
     value: clientHeight,
   });
   Object.defineProperty(scroller, "scrollHeight", {
     configurable: true,
-    value: 1000,
+    value: scrollHeight,
   });
+}
+
+function triggerObserversFor(target: Element) {
+  for (const observer of observers) {
+    if (observer.targets.has(target)) observer.trigger();
+  }
 }
 
 describe("Conversation tail spacer", () => {
@@ -151,5 +160,63 @@ describe("Conversation tail spacer", () => {
     });
 
     expect(scroller.scrollTop).toBe(0);
+  });
+
+  it("keeps the scroll offset when content grows while streaming", async () => {
+    await render(
+      createElement(
+        "div",
+        null,
+        createElement("span", null, "Hello"),
+        createElement("div", {
+          "data-chat-tail": "",
+          style: { minHeight: "350px" },
+        }),
+      ),
+    );
+    const scroller = container.querySelector<HTMLElement>('[role="log"]')!;
+    sizeScroller(400, 1000, scroller);
+
+    // Reading the last screen of a conversation, within the at-bottom threshold.
+    scroller.scrollTop = 600;
+    await act(async () => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+
+    // A streaming chunk grows the message list.
+    sizeScroller(400, 1400, scroller);
+    await act(async () => {
+      triggerObserversFor(scroller.firstElementChild!);
+    });
+
+    expect(scroller.scrollTop).toBe(600);
+  });
+
+  it("pins to the bottom when the viewport resizes above the keyboard", async () => {
+    await render(
+      createElement(
+        "div",
+        null,
+        createElement("span", null, "Hello"),
+        createElement("div", {
+          "data-chat-tail": "",
+          style: { minHeight: "350px" },
+        }),
+      ),
+    );
+    const scroller = container.querySelector<HTMLElement>('[role="log"]')!;
+    sizeScroller(400, 1000, scroller);
+
+    scroller.scrollTop = 600;
+    await act(async () => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+
+    sizeScroller(300, 1000, scroller);
+    await act(async () => {
+      triggerObserversFor(scroller);
+    });
+
+    expect(scroller.scrollTop).toBe(1000);
   });
 });

@@ -122,29 +122,38 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
         }
       };
 
-      const sync = () => {
-        syncTail();
+      const pinToBottom = () => {
         if (atBottomRef.current) container.scrollTop = container.scrollHeight;
       };
 
-      let observer: ResizeObserver | undefined;
+      let viewportObserver: ResizeObserver | undefined;
+      let contentObserver: ResizeObserver | undefined;
       if (typeof ResizeObserver !== "undefined") {
-        observer = new ResizeObserver(sync);
-        observer.observe(container);
+        // Only a viewport resize (keyboard opening/closing) should re-pin the
+        // list. Content growth is new/streaming messages: pinning there steals
+        // the smooth scroll after sending and drags the view down while the
+        // user is reading the top of a streaming response.
+        viewportObserver = new ResizeObserver(() => {
+          syncTail();
+          pinToBottom();
+        });
+        viewportObserver.observe(container);
+        contentObserver = new ResizeObserver(syncTail);
       }
 
       const observeContent = () => {
-        if (!observer) return;
+        if (!contentObserver) return;
         const next = container.firstElementChild;
         const nextContent = next instanceof HTMLElement ? next : null;
         if (nextContent === content) return;
-        if (content) observer.unobserve(content);
+        if (content) contentObserver.unobserve(content);
         content = nextContent;
-        if (content) observer.observe(content);
+        if (content) contentObserver.observe(content);
       };
 
       observeContent();
-      sync();
+      syncTail();
+      pinToBottom();
 
       // The first child switches between the welcome view and the message list,
       // and can be swapped when a conversation loads. Without re-observing the
@@ -157,7 +166,8 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
         // the view back to the bottom; only resize the spacer. A content swap
         // can still jump to the bottom when we were already there.
         if (content !== previousContent) {
-          sync();
+          syncTail();
+          pinToBottom();
         } else {
           syncTail();
         }
@@ -165,7 +175,8 @@ export const Conversation = forwardRef<HTMLDivElement, ConversationProps>(
       childObserver.observe(container, { childList: true });
 
       return () => {
-        observer?.disconnect();
+        viewportObserver?.disconnect();
+        contentObserver?.disconnect();
         childObserver.disconnect();
         tail?.style.removeProperty("min-height");
       };
