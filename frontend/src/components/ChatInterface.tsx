@@ -531,6 +531,7 @@ export const ChatInterface = ({
   const previousConversationIdRef = useRef<string | undefined>(undefined);
   const pendingInitialScrollConversationIdRef = useRef<string | null>(null);
   const initialScrollUserInteractedRef = useRef(false);
+  const conversationCreatedBySendRef = useRef(false);
 
   // Keep a ref in sync so scroll-settle closures always see the current loading state.
   useEffect(() => {
@@ -590,16 +591,24 @@ export const ChatInterface = ({
     // Update the ref
     previousConversationIdRef.current = currentId;
 
-    // Only reset interaction and auto-scroll when truly switching conversations
+    // Only reset interaction and auto-scroll when truly switching conversations.
+    // The first message of a new chat assigns an ID mid-stream; that is not a
+    // switch and must not re-arm the sticky initial scroll.
     if (isRealConversationSwitch) {
-      setHasInteracted(false);
-      pendingInitialScrollConversationIdRef.current = currentId ?? null;
-      initialScrollUserInteractedRef.current = false;
-      messageRenderKeysRef.current = new WeakMap();
-      messageRenderKeysByIdRef.current.clear();
-      nextMessageRenderKeyRef.current = 0;
+      const createdBySend =
+        conversationCreatedBySendRef.current &&
+        messages.some((message) => message.status === "pending");
+      conversationCreatedBySendRef.current = false;
+      if (!createdBySend) {
+        setHasInteracted(false);
+        pendingInitialScrollConversationIdRef.current = currentId ?? null;
+        initialScrollUserInteractedRef.current = false;
+        messageRenderKeysRef.current = new WeakMap();
+        messageRenderKeysByIdRef.current.clear();
+        nextMessageRenderKeyRef.current = 0;
+      }
     }
-  }, [currentConversation?.id]);
+  }, [currentConversation?.id, messages]);
 
   useEffect(() => {
     const currentId = currentConversation?.id;
@@ -799,10 +808,20 @@ export const ChatInterface = ({
       setHasInteracted(true);
       initialScrollUserInteractedRef.current = true;
       pendingInitialScrollConversationIdRef.current = null;
+      if (!currentConversation?.id) {
+        conversationCreatedBySendRef.current = true;
+      }
       if (messages.length > 0) scrollToBottom();
       return true;
     },
-    [messages.length, webSearch, model, scrollToBottom, onSendMessage],
+    [
+      messages.length,
+      webSearch,
+      model,
+      scrollToBottom,
+      onSendMessage,
+      currentConversation?.id,
+    ],
   );
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
